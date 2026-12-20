@@ -1,0 +1,105 @@
+/* Jetons du design validé le 20 décembre 2026 (PLAN.md, section 8). */
+
+@font-face {
+  font-family: "Outfit";
+  src: url("../fonts/outfit-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --police: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --fond-page:
+    radial-gradient(70% 45% at 0% 0%, rgba(93, 89, 242, 0.18), transparent 70%),
+    radial-gradient(60% 40% at 100% 55%, rgba(96, 165, 250, 0.16), transparent 70%),
+    linear-gradient(180deg, #F3F4FA, #E8EBF5);
+  --verre: rgba(255, 255, 255, 0.62);
+  --bord-verre: rgba(255, 255, 255, 0.9);
+  --ombre: 0 1px 2px rgba(20, 19, 43, 0.04), 0 10px 28px rgba(40, 42, 110, 0.08);
+  --flou: blur(18px) saturate(1.4);
+  --champ: rgba(255, 255, 255, 0.88);
+  --creux: rgba(20, 19, 43, 0.05);
+  --segment: #FFFFFF;
+  --ombre-segment: 0 1px 3px rgba(20, 19, 43, 0.12);
+  --bord: rgba(20, 19, 43, 0.14);
+  --bord-fort: rgba(20, 19, 43, 0.32);
+  --trait: rgba(20, 19, 43, 0.08);
+  --uni: #FFFFFF;
+
+  --encre: #14132B;
+  --gris: #55566E;
+  --gris-fonce: #33344A;
+  --vide: #C2C3D3;
+
+  --accent: #4A47D6;
+  --sur-accent: #FFFFFF;
+  --ombre-accent: 0 6px 18px rgba(74, 71, 214, 0.32);
+  --desactive: #B4B4C8;
+  --net: #4A47D6;
+
+  --danger: #B42318;
+  --danger-fond: rgba(180, 35, 24, 0.08);
+  --gain-fond: rgba(74, 71, 214, 0.09);
+  --gain: #3F3AC4;
+
+  --barre: rgba(243, 244, 250, 0.72);
+  --feuille: rgba(255, 255, 255, 0.9);
+  --voile: rgba(20, 20, 40, 0.36);
+
+  --rayon: 20px;
+  --rayon-champ: 14px;
+  --rapide: 150ms;
+  --normal: 250ms;
+  --sortie: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --fond-page:
+      radial-gradient(70% 45% at 0% 0%, rgba(93, 89, 242, 0.38), transparent 70%),
+      radial-gradient(60% 40% at 100% 55%, rgba(56, 120, 220, 0.22), transparent 70%),
+      linear-gradient(180deg, #0F1024, #0A0B18);
+    --verre: rgba(32, 34, 66, 0.55);
+    --bord-verre: rgba(255, 255, 255, 0.09);
+    --ombre: 0 10px 28px rgba(0, 0, 0, 0.35);
+    --champ: rgba(255, 255, 255, 0.06);
+    --creux: rgba(255, 255, 255, 0.06);
+    --segment: rgba(255, 255, 255, 0.16);
+    --ombre-segment: none;
+    --bord: rgba(255, 255, 255, 0.14);
+    --bord-fort: rgba(255, 255, 255, 0.32);
+    --trait: rgba(255, 255, 255, 0.08);
+    --uni: #1C1D38;
+
+    --encre: #F4F4FA;
+    --gris: #A6A8C4;
+    --gris-fonce: #CFD0E2;
+    --vide: #4A4B66;
+
+    --accent: #5D59F2;
+    --ombre-accent: 0 6px 20px rgba(93, 89, 242, 0.45);
+    --desactive: #34355A;
+    --net: #A5A3FF;
+
+    --danger: #FF8A80;
+    --danger-fond: rgba(255, 138, 128, 0.12);
+    --gain-fond: rgba(124, 121, 255, 0.16);
+    --gain: #C2C0FF;
+
+    --barre: rgba(14, 15, 34, 0.72);
+    --feuille: rgba(26, 27, 54, 0.94);
+    --voile: rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* Repli sans flou : navigateur trop ancien, ou « Réduire la transparence » activé. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --verre: var(--uni); --feuille: var(--uni); --barre: var(--uni); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --verre: var(--uni); --feuille: var(--uni); --barre: var(--uni); --flou: none; }
+}
