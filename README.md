@@ -50,9 +50,9 @@ npm test    # lance les tests
 
 ## Publier une version
 
-1. Le travail se fait sur `dev-mounir`. Une pull request l'amène dans `main`, si les tests passent.
+1. Chacun travaille sur sa branche. Une pull request l'amène dans `main`, si les tests passent ([règles de contribution](CONTRIBUTING.md)).
 2. `npm run version-suivante 0.3.0` écrit le numéro dans la page, le cache et `package.json`. Les nouveautés se notent dans `CHANGELOG.md`.
-3. Un tag `v0.3.0` sur `main` lance les tests, publie le site et crée la page Release.
+3. Un tag `v0.3.0` sur `main` lance les tests, attend l'approbation de ProGitMounir, publie le site et crée la page Release.
 
 Pour revenir à une ancienne version : onglet Actions, « Publier », « Run workflow », puis le numéro (à partir de `v0.2.0`).
 
