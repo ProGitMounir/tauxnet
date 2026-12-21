@@ -66,24 +66,15 @@ test('actualisation : au premier lancement, puis après 6 heures', () => {
 
 test('le taux réel vient du cache, marqué « pas à jour » après 24 heures', () => {
   const cache = { madParEur: 11.0398, date: 500, source: 'ExchangeRate-API', recupereLe: 1000 };
-  const frais = choisirTaux({ cache }, 1000 + PERIME_APRES);
+  const frais = choisirTaux(cache, 1000 + PERIME_APRES);
   proche(frais.reel, 59.42);
-  assert.equal(frais.origine, 'api');
   assert.equal(frais.date, 500);
   assert.equal(frais.aJour, true);
-  assert.equal(choisirTaux({ cache }, 1001 + PERIME_APRES).aJour, false);
+  assert.equal(choisirTaux(cache, 1001 + PERIME_APRES).aJour, false);
 });
 
-test('le taux saisi à la main passe avant le cache', () => {
-  const cache = { madParEur: 11.0398, date: 500, recupereLe: 1000 };
-  const choix = choisirTaux({ cache, manuel: 61.799 }, 1000);
-  assert.equal(choix.reel, 61.799);
-  assert.equal(choix.origine, 'manuel');
-});
-
-test('sans cache ni taux manuel, aucun taux réel', () => {
-  assert.deepEqual(choisirTaux(), { reel: null, origine: 'aucun', date: null, source: null, aJour: false });
-  assert.equal(choisirTaux({ manuel: 0 }).origine, 'aucun');
+test('sans cache, aucun taux du jour', () => {
+  assert.deepEqual(choisirTaux(), { reel: null, date: null, source: null, aJour: false });
 });
 
 test('cache avec une date illisible : refusé', () => {
@@ -95,5 +86,5 @@ test('horloge qui était en avance : taux à recharger et pas à jour', () => {
   const maintenant = 1_700_000_000_000;
   const cache = { madParEur: 10.8, recupereLe: maintenant + 365 * 24 * 3600 * 1000, date: maintenant };
   assert.equal(doitActualiser(cache, maintenant), true);
-  assert.equal(choisirTaux({ cache }, maintenant).aJour, false);
+  assert.equal(choisirTaux(cache, maintenant).aJour, false);
 });

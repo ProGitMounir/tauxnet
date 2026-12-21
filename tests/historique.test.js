@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { calculer } from '../js/core.js';
 import {
   KEY, KEY_ILLISIBLE, NOTE_MAX, RAPPEL_APRES,
-  aSauvegarder, ajouter, changerNote, exporter, filtrer, gainDe, importer, lire, marquerSauvegarde, remettre, supprimer, totaliser,
+  aSauvegarder, ajouter, changerNote, estimationDe, exporter, filtrer, gainDe, importer, lire, marquerSauvegarde, remettre, supprimer, totaliser,
 } from '../js/historique.js';
 
 const MAINTENANT = new Date(2026, 11, 21, 10, 42).getTime();
@@ -40,26 +40,56 @@ test('une transaction enregistrée garde ses chiffres', () => {
   assert.equal(t.sauvegardee, false);
 });
 
-test('gain dans les deux devises, au taux réel de la transaction', () => {
+test('commission dans les deux devises, et estimation au taux du jour de la transaction', () => {
   const s = fauxStockage();
-  const a = gainDe(ajouter(s, envoi(), MOYENS, MAINTENANT));
-  proche(a.XAF, 1270);
-  proche(a.MAD, 1270 / 59.27);
-  const b = gainDe(ajouter(s, envoi({ sens: 'cm-ma', montant: 61000, taux: 61 }), MOYENS, MAINTENANT));
-  proche(b.MAD, 61000 / 59.27 - 1000);
-  proche(b.XAF, 61000 - 59270);
-  assert.equal(gainDe(ajouter(s, envoi({ reel: null }), MOYENS, MAINTENANT)), null);
+  const a = ajouter(s, envoi({ montant: 500, taux: 60, pourcentage: 3 }), MOYENS, MAINTENANT);
+  assert.deepEqual([a.commission, a.pourcentage], [15, 3]);
+  proche(gainDe(a).MAD, 15);
+  proche(gainDe(a).XAF, 900);
+  proche(estimationDe(a).MAD, 500 - 29100 / 59.27);
+  const b = ajouter(s, envoi({ sens: 'cm-ma', montant: 30000, taux: 60, pourcentage: 6, reel: null }), MOYENS, MAINTENANT);
+  proche(gainDe(b).XAF, 1800);
+  proche(gainDe(b).MAD, 30);
+  assert.equal(estimationDe(b), null);
 });
 
-test('le total déduit les pertes et signale les gains inconnus', () => {
+/** Contenu écrit par la 0.3.0 : version 1, sans commission. */
+const ANCIENNE = { id: 'ancienne', date: MAINTENANT, sens: 'ma-cm', remis: 1000, fraisDepot: 0, fraisRetrait: 1160, recu: 56840, taux: 58, reel: 59.27, moyenDepart: 'especes', moyenArrivee: 'orange-money', note: 'Loyer' };
+
+test('une transaction de la 0.3.0 garde ses chiffres et son gain', () => {
+  const s = fauxStockage(JSON.stringify({ version: 1, derniereSauvegarde: MAINTENANT, transactions: [{ ...ANCIENNE, sauvegardee: true }, { ...ANCIENNE, id: 'cm', sens: 'cm-ma', remis: 61000, fraisRetrait: 0, recu: 1000, taux: 61, sauvegardee: true }] }));
+  const { transactions, bloque: b, derniereSauvegarde } = lire(s);
+  assert.equal(b, false);
+  assert.equal(derniereSauvegarde, MAINTENANT);
+  const [a, c] = transactions;
+  assert.deepEqual([a.commission, a.pourcentage, a.recu, a.note, a.sauvegardee], [null, null, 56840, 'Loyer', true]);
+  proche(gainDe(a).XAF, 1270);
+  proche(gainDe(c).MAD, 61000 / 59.27 - 1000);
+  // Après une écriture, le contenu passe en version 2 sans rien perdre.
+  ajouter(s, envoi({ pourcentage: 3 }), MOYENS, MAINTENANT + 1);
+  assert.equal(JSON.parse(s.valeurs.get(KEY)).version, 2);
+  assert.deepEqual(lire(s).transactions.slice(1), transactions);
+});
+
+test('un fichier exporté par la 0.3.0 s\'importe toujours', () => {
   const s = fauxStockage();
-  ajouter(s, envoi(), MOYENS, MAINTENANT);
-  ajouter(s, envoi({ taux: 60 }), MOYENS, MAINTENANT); // perte de 730 FCFA
-  ajouter(s, envoi({ reel: null }), MOYENS, MAINTENANT);
-  const total = totaliser(lire(s).transactions, 'XAF');
-  proche(total.somme, 1270 - 730);
+  const fichier = JSON.stringify({ application: 'TauxNet', contenu: 'historique', version: 1, transactions: [ANCIENNE] });
+  assert.equal(importer(s, fichier).ajoutees, 1);
+  assert.equal(lire(s).transactions[0].commission, null);
+  const mauvaise = { ...ANCIENNE, id: 'x', commission: 15 }; // commission sans pourcentage
+  assert.equal(importer(s, JSON.stringify({ ...JSON.parse(fichier), version: 2, transactions: [mauvaise] })).ignorees, 1);
+});
+
+test('totaux : commissions, estimation avec pertes déduites, taux du jour inconnu signalé', () => {
+  const s = fauxStockage();
+  ajouter(s, envoi({ pourcentage: 3 }), MOYENS, MAINTENANT); // 30 MAD
+  ajouter(s, envoi({ taux: 60 }), MOYENS, MAINTENANT); // sans commission, perte sur le taux
+  ajouter(s, envoi({ pourcentage: 1, reel: null }), MOYENS, MAINTENANT); // 10 MAD
+  const total = totaliser(lire(s).transactions, 'MAD');
+  proche(total.somme, 40);
+  proche(total.estimation, (1000 - (970 * 58) / 59.27) + (1000 - 60000 / 59.27));
   assert.equal(total.nombre, 3);
-  assert.equal(total.inconnus, 1);
+  assert.equal(total.sansTaux, 1);
 });
 
 test('filtre par jour, par mois, et ordre du plus récent au plus ancien', () => {
@@ -116,7 +146,7 @@ test('import refusé ou partiel si le fichier est abîmé', () => {
   const avant = s.valeurs.get(KEY);
   for (const texte of ['', 'bonjour', 'null', '[]', '{"transactions":[]}']) assert.equal(importer(s, texte).raison, 'fichier');
   const bon = JSON.parse(exporter(lire(s), MAINTENANT));
-  assert.equal(importer(s, JSON.stringify({ ...bon, version: 2 })).raison, 'version');
+  assert.equal(importer(s, JSON.stringify({ ...bon, version: 3 })).raison, 'version');
   assert.equal(s.valeurs.get(KEY), avant);
   const [t] = bon.transactions;
   const mauvaises = [null, { ...t, id: '"><b>' }, { ...t, id: 'a', sens: 'toString' }, { ...t, id: 'b', recu: -1 }, { ...t, id: 'c', date: 1e20 }, { ...t, id: 'd', taux: '58' }];
@@ -147,7 +177,7 @@ test('stockage interdit ou plein : rien ne plante', () => {
 });
 
 test('des données plus récentes ou illisibles ne sont jamais écrasées', () => {
-  const futur = JSON.stringify({ version: 2, transactions: [{ secret: 1 }] });
+  const futur = JSON.stringify({ version: 3, transactions: [{ secret: 1 }] });
   const s = fauxStockage(futur);
   assert.equal(lire(s).bloque, true);
   assert.equal(ajouter(s, envoi(), MOYENS, MAINTENANT), null);

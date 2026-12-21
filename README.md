@@ -5,17 +5,17 @@ Une application web pour calculer un transfert d'argent entre le Maroc et le Cam
 - le client veut envoyer 1 000 MAD : combien reçoit-il au Cameroun ?
 - le client veut que sa famille reçoive 100 000 FCFA net : combien doit-il donner en MAD ?
 
-L'outil affiche le taux réel du jour, applique le taux de l'intermédiaire et les frais (banque, Orange Money, MTN MoMo…), puis montre ce que gagne l'intermédiaire.
+L'outil applique le taux et la commission de l'intermédiaire, ajoute les frais (banque, Orange Money, MTN MoMo…), puis montre ce que gagne l'intermédiaire. Le taux du jour s'affiche pour information.
 
 ## Comment ça marche
 
 1. Choisissez le sens : Maroc → Cameroun ou Cameroun → Maroc.
 2. Dites ce que veut le client : « J'envoie 1 000 MAD » ou « Il doit recevoir 100 000 FCFA net ».
-3. Saisissez votre taux, fixe (1 MAD = 58 FCFA) ou en pourcentage du taux réel.
+3. Vérifiez votre taux de change (60 au départ) et votre commission en %. L'outil les retient pour chaque sens.
 4. Choisissez les moyens de dépôt et de retrait. Leurs frais se règlent une fois dans les réglages.
-5. Lisez le résultat et votre gain, puis partagez le récapitulatif au client (il ne contient pas votre gain).
+5. Lisez le résultat, puis partagez le récapitulatif au client. « Masquer la commission » en retire le taux et la commission.
 
-Le taux réel vient d'ExchangeRate-API, mis à jour une fois par jour. Le franc CFA est fixé à l'euro (1 € = 655,957 FCFA).
+Le taux du jour vient d'ExchangeRate-API, mis à jour une fois par jour. Le franc CFA est fixé à l'euro (1 € = 655,957 FCFA).
 
 ## Vos données
 
@@ -34,8 +34,8 @@ npm test    # lance les tests
 
 | Fichier | Rôle |
 |---|---|
-| `js/core.js` | Calculs, sans lien avec la page : taux, frais, gain, formatage, texte partagé |
-| `js/taux.js` | Récupération du taux réel, avec une source de secours |
+| `js/core.js` | Calculs, sans lien avec la page : taux, commission, frais, formatage, texte partagé |
+| `js/taux.js` | Récupération du taux du jour, avec une source de secours |
 | `js/storage.js` | Lecture et enregistrement des réglages |
 | `js/partage.js` | Menu de partage, copie, lien WhatsApp |
 | `js/app.js` | Écran, réglages et partage |

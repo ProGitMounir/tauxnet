@@ -3,7 +3,7 @@
 // Une nouvelle version s'installe en entier à côté, puis la page affiche « Nouvelle version disponible ».
 // Le taux du jour ne passe jamais par ici : il est gardé par l'application (js/taux.js).
 
-const CACHE = 'tauxnet-0.3.0'; // suit la version : « npm run version-suivante 0.2.0 »
+const CACHE = 'tauxnet-0.4.0'; // suit la version : « npm run version-suivante 0.2.0 »
 const EN_LOCAL = self.location.hostname === 'localhost'; // en développement, toujours les fichiers du disque
 const FICHIERS = [
   './',

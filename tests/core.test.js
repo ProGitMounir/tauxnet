@@ -4,13 +4,15 @@ import {
   ERREURS,
   lireMontantSaisi,
   calculer,
-  calculerGain,
+  dansLesDeuxDevises,
+  estimerGain,
   formaterDate,
   formaterMontant,
+  formaterPourcent,
   formaterTaux,
   lireNombre,
-  tauxIntermediaire,
   tauxReel,
+  tauxSuspect,
   texteDePartage,
 } from '../js/core.js';
 
@@ -29,9 +31,8 @@ test('exemple 1 : j\'envoie 1 000 MAD au taux de 60, retrait 2 %', () => {
   proche(r.fraisRetrait, 1200);
   proche(r.recu, 58800);
   proche(r.totalPaye, 1000);
-  proche(r.gain.montant, 1799);
-  proche(r.gain.equivalent, 29.11);
-  assert.equal(r.gain.perte, false);
+  assert.equal(r.commission, 0);
+  proche(r.estimation, 29.11);
 });
 
 test('exemple 2 : il doit recevoir 100 000 FCFA net au taux de 60, retrait 2 %', () => {
@@ -40,29 +41,53 @@ test('exemple 2 : il doit recevoir 100 000 FCFA net au taux de 60, retrait 2 %',
   proche(r.remis, 1700.68);
   proche(r.recu, 100000);
   proche(r.fraisRetrait, 2040.82);
-  assert.equal(r.gain, null);
+  assert.equal(r.estimation, null);
 });
 
 test('exemple 3 : j\'envoie 63 000 FCFA vers le Maroc au taux de 63', () => {
   const r = calculer({ sens: 'cm-ma', mode: 'envoi', montant: 63000, taux: 63, reel: 61.799 });
   proche(r.recu, 1000);
-  proche(r.gain.montant, 19.43);
-  proche(r.gain.equivalent, 1201, 1);
+  proche(r.estimation, 1201, 1);
 });
 
-test('exemple 4 : pourcentage du taux réel, avec le bon signe selon le sens', () => {
-  const reglage = { mode: 'pourcent', valeur: 3 };
-  proche(tauxIntermediaire(reglage, 'ma-cm', 61.799), 59.945);
-  proche(tauxIntermediaire(reglage, 'cm-ma', 61.799), 63.653);
+test('commission : les quatre cas donnés par un intermédiaire', () => {
+  const cas = [
+    ['ma-cm', 'envoi', 500, 3, 'recu', 29100, 15],
+    ['ma-cm', 'reception', 30000, 3, 'totalPaye', 515, 15],
+    ['cm-ma', 'envoi', 30000, 6, 'recu', 470, 1800],
+    ['cm-ma', 'reception', 500, 6, 'totalPaye', 31800, 1800],
+  ];
+  for (const [sens, mode, montant, pourcentage, cle, attendu, commission] of cas) {
+    const r = calculer({ sens, mode, montant, taux: 60, pourcentage });
+    proche(r[cle], attendu, 1e-6);
+    proche(r.commission, commission, 1e-6);
+  }
 });
 
-test('taux fixe, et taux impossible à calculer', () => {
-  assert.equal(tauxIntermediaire({ mode: 'fixe', valeur: 60 }, 'ma-cm', null), 60);
-  assert.equal(tauxIntermediaire({ mode: 'fixe', valeur: null }, 'ma-cm', 61), null);
-  assert.equal(tauxIntermediaire({ mode: 'pourcent', valeur: 3 }, 'ma-cm', null), null);
-  assert.equal(tauxIntermediaire({ mode: 'pourcent', valeur: 100 }, 'ma-cm', 61), null);
-  assert.equal(tauxIntermediaire({ mode: 'pourcent', valeur: -1 }, 'ma-cm', 61), null);
-  assert.equal(tauxIntermediaire(null, 'ma-cm', 61), null);
+test('commission calculée sur le montant annoncé, sans les frais de retrait', () => {
+  const r = calculer({ sens: 'ma-cm', mode: 'reception', montant: 30000, taux: 60, pourcentage: 3, fraisArrivee: retrait2 });
+  proche(r.commission, 15);
+  proche(r.totalPaye, 525.2);
+  proche(r.recu, 30000);
+});
+
+test('le taux du jour ne change jamais ce que le client donne ou reçoit', () => {
+  for (const mode of ['envoi', 'reception']) {
+    const base = { sens: 'ma-cm', mode, montant: 30000, taux: 60, pourcentage: 3, fraisArrivee: retrait2 };
+    const { estimation: a, reel: b, ...sans } = calculer(base);
+    const { estimation: c, reel: d, ...avec } = calculer({ ...base, reel: 59.27 });
+    assert.deepEqual(avec, sans);
+  }
+});
+
+test('taux loin du taux du jour : signalé au-delà de 10 %', () => {
+  assert.equal(tauxSuspect(60, 59.27), false);
+  assert.equal(tauxSuspect(65, 59.27), false);
+  assert.equal(tauxSuspect(66, 59.27), true);
+  assert.equal(tauxSuspect(6, 59.27), true);
+  assert.equal(tauxSuspect(600, 59.27), true);
+  assert.equal(tauxSuspect(600, null), false);
+  assert.equal(tauxSuspect(null, 59.27), false);
 });
 
 test('taux réel déduit de l\'euro : 655,957 ÷ 11,0398', () => {
@@ -98,16 +123,20 @@ test('aller-retour : « Il doit recevoir » redonné à « J\'envoie » retrouve
   }
 });
 
-test('gain négatif : perte quand le taux est plus favorable au client', () => {
-  const versCameroun = calculerGain('ma-cm', 1000, 62, 61.799);
-  assert.equal(versCameroun.perte, true);
-  proche(versCameroun.montant, -201);
-  assert.equal(calculerGain('cm-ma', 60000, 61, 61.799).perte, true);
+test('estimation au taux du jour : commission et écart de change réunis', () => {
+  proche(calculer({ sens: 'ma-cm', mode: 'envoi', montant: 500, taux: 60, pourcentage: 3, reel: 59.27 }).estimation, 500 - 29100 / 59.27);
+  proche(calculer({ sens: 'cm-ma', mode: 'envoi', montant: 30000, taux: 60, pourcentage: 6, reel: 59.27 }).estimation, 30000 - 470 * 59.27);
+  assert.ok(estimerGain('ma-cm', 1000, 62000, 61.799) < 0); // perte
+  assert.ok(estimerGain('cm-ma', 60000, 60000 / 61, 61.799) < 0);
 });
 
-test('gain inconnu sans taux réel', () => {
-  assert.equal(calculerGain('ma-cm', 1000, 60, null), null);
-  assert.equal(calculer({ sens: 'ma-cm', mode: 'envoi', montant: 1000, taux: 60 }).gain, null);
+test('estimation inconnue sans taux du jour', () => {
+  assert.equal(estimerGain('ma-cm', 1000, 60000, null), null);
+});
+
+test('commission dans les deux devises', () => {
+  assert.deepEqual(dansLesDeuxDevises('ma-cm', 15, 60), { MAD: 15, XAF: 900 });
+  assert.deepEqual(dansLesDeuxDevises('cm-ma', 1800, 60), { MAD: 30, XAF: 1800 });
 });
 
 test('saisies refusées avec un message clair', () => {
@@ -117,6 +146,9 @@ test('saisies refusées avec un message clair', () => {
   assert.deepEqual(calculer({ ...base, montant: NaN }), { ok: false, erreur: ERREURS.montant });
   assert.deepEqual(calculer({ ...base, taux: 0 }), { ok: false, erreur: ERREURS.taux });
   assert.deepEqual(calculer({ ...base, taux: null }), { ok: false, erreur: ERREURS.taux });
+  for (const pourcentage of [-1, 100, NaN, null]) {
+    assert.deepEqual(calculer({ ...base, pourcentage }), { ok: false, erreur: ERREURS.commission });
+  }
   assert.deepEqual(calculer({ ...base, fraisArrivee: { pourcent: 100, fixe: 0 } }), { ok: false, erreur: ERREURS.fraisTrop });
   assert.deepEqual(calculer({ ...base, fraisDepart: { pourcent: 0, fixe: -1 } }), { ok: false, erreur: ERREURS.fraisNegatifs });
   assert.deepEqual(calculer({ ...base, fraisArrivee: { pourcent: 0, fixe: 60000 } }), { ok: false, erreur: ERREURS.fraisDepassent });
@@ -142,6 +174,7 @@ test('formatage des montants et des taux à la française', () => {
   assert.equal(sansEspaces(formaterMontant(-0.001, 'MAD')), '0,00 MAD');
   assert.equal(sansEspaces(formaterTaux(60)), '1 MAD = 60 FCFA');
   assert.equal(sansEspaces(formaterTaux(59.9453)), '1 MAD = 59,945 FCFA');
+  assert.equal(sansEspaces(formaterPourcent(2.5)), '2,5 %');
   assert.equal(formaterDate(new Date(2026, 11, 20)), '20/12/2026');
   assert.equal(formaterDate(new Date(2027, 0, 5)), '05/01/2027');
 });
@@ -161,6 +194,18 @@ test('texte partagé : complet et sans le gain', () => {
     ].join('\n'),
   );
   assert.ok(!/gain/i.test(texte));
+});
+
+test('texte partagé : commission affichée, ou masquée avec le taux', () => {
+  const r = calculer({ sens: 'ma-cm', mode: 'envoi', montant: 500, taux: 60, pourcentage: 3, reel: 59.27 });
+  const noms = { depart: 'Espèces', arrivee: 'Espèces' };
+  const date = new Date(2026, 11, 21);
+  assert.equal(sansEspaces(texteDePartage(r, noms, date)), [
+    'Transfert Maroc → Cameroun', 'Vous donnez : 500,00 MAD', 'Taux : 1 MAD = 60 FCFA', 'Commission (3 %) : 15,00 MAD', 'Montant net reçu : 29 100 FCFA', 'Le 21/12/2026',
+  ].join('\n'));
+  assert.equal(sansEspaces(texteDePartage(r, noms, date, true)), [
+    'Transfert Maroc → Cameroun', 'Vous donnez : 500,00 MAD', 'Montant net reçu : 29 100 FCFA', 'Le 21/12/2026',
+  ].join('\n'));
 });
 
 test('texte partagé dans l\'autre sens, avec frais de dépôt', () => {

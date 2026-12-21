@@ -2,8 +2,8 @@
 
 import {
   ERREURS, MOYENS, PAYS, SENS,
-  calculer, deviseArrivee, deviseDepart, formaterMontant, formaterNombre, formaterTaux,
-  lireMontantSaisi, lireNombre, tauxIntermediaire, texteDePartage, trouverMoyen,
+  calculer, dansLesDeuxDevises, deviseArrivee, deviseDepart, formaterMontant, formaterNombre, formaterPourcent, formaterTaux,
+  lireMontantSaisi, lireNombre, tauxSuspect, texteDePartage, trouverMoyen,
 } from './core.js';
 import { choisirTaux, doitActualiser, recupererTaux } from './taux.js';
 import { fraisDuMoyen, load, save, stockageDisponible } from './storage.js';
@@ -17,13 +17,14 @@ const stockageOk = stockageDisponible(navigateurStockage);
 let chargementTaux = false;
 let dernierResultat = null;
 let idEnregistre = null; // transaction déjà enregistrée pour le résultat affiché
-let tauxSaisiInvalide = false; // saisie du taux illisible : le taux mémorisé reste intact
+// Saisie illisible : la valeur mémorisée reste intacte, mais le calcul s'arrête.
+const saisieInvalide = { change: false, commission: false };
 
 const enTexte = (nombre) => (typeof nombre === 'number' ? String(nombre).replace('.', ',') : '');
 const enregistrer = () => save(reglages, navigateurStockage);
 const pays = () => SENS[reglages.sens];
 
-/* ---------- Taux réel ---------- */
+/* ---------- Taux du jour ---------- */
 
 const jour = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' });
 
@@ -33,26 +34,18 @@ function dateLisible(ms) {
   return `${memeJour ? "aujourd'hui" : `le ${jour.format(date)}`} à ${heureLisible(date)}`;
 }
 
-function tauxReelActuel() {
-  return choisirTaux({ cache: reglages.cacheTaux, manuel: reglages.tauxManuel });
-}
-
-function afficherTauxReel(choix) {
-  const bloc = $('taux-reel');
-  const indisponible = choix.origine === 'aucun' && !chargementTaux;
-  bloc.classList.toggle('indisponible', indisponible);
-  $('taux-reel-saisir').hidden = !indisponible;
-  if (choix.origine === 'aucun') {
-    $('taux-reel-titre').textContent = chargementTaux ? 'Taux réel du jour' : 'Taux réel indisponible';
-    $('taux-reel-valeur').textContent = chargementTaux ? 'Chargement…' : 'Le calcul marche avec votre taux fixe.';
+function afficherTauxDuJour(choix) {
+  const indisponible = choix.reel === null && !chargementTaux;
+  $('taux-reel').classList.toggle('indisponible', indisponible);
+  if (choix.reel === null) {
+    $('taux-reel-titre').textContent = chargementTaux ? 'Taux du jour, pour information' : 'Taux du jour indisponible';
+    $('taux-reel-valeur').textContent = chargementTaux ? 'Chargement…' : 'Votre calcul reste juste.';
     $('taux-reel-date').textContent = '';
     return;
   }
-  $('taux-reel-titre').textContent = choix.origine === 'manuel' ? 'Taux réel saisi à la main' : 'Taux réel du jour';
+  $('taux-reel-titre').textContent = 'Taux du jour, pour information';
   $('taux-reel-valeur').textContent = `1\u00a0MAD = ${formaterNombre(choix.reel, 2)}\u00a0FCFA`;
-  $('taux-reel-date').textContent = choix.origine === 'manuel'
-    ? 'dans les réglages'
-    : `${choix.aJour ? 'Mis à jour' : 'Pas à jour : dernier taux'}\n${dateLisible(choix.date)}`;
+  $('taux-reel-date').textContent = `${choix.aJour ? 'Mis à jour' : 'Pas à jour : dernier taux'}\n${dateLisible(choix.date)}`;
 }
 
 async function actualiserTaux() {
@@ -74,7 +67,7 @@ function libelleMoyen(codePays, moyen) {
   if (moyen.gratuit) return `${moyen.nom} · sans frais`;
   const frais = fraisDuMoyen(reglages, codePays, moyen.id);
   const parts = [];
-  if (frais.pourcent) parts.push(`${formaterNombre(frais.pourcent, 0, 2)}\u00a0%`);
+  if (frais.pourcent) parts.push(formaterPourcent(frais.pourcent));
   if (frais.fixe) parts.push(formaterMontant(frais.fixe, PAYS[codePays].devise));
   return `${moyen.nom} · ${parts.length ? parts.join(' + ') : 'frais à régler'}`;
 }
@@ -144,8 +137,17 @@ function champFrais(codePays, moyen, cle, unite, libelle, valeur) {
 
 /* ---------- Saisies ---------- */
 
-function reglageTaux() {
-  return reglages.taux[reglages.sens];
+/** Remet dans un champ la valeur mémorisée pour ce sens. */
+function remplirChamp(cle) {
+  const valeur = reglages[cle][reglages.sens];
+  $(cle).value = cle === 'commission' && valeur === 0 ? '' : enTexte(valeur); // le champ vide montre « 0 » en grisé
+  marquerChamp(cle, false);
+}
+
+function marquerChamp(cle, invalide) {
+  saisieInvalide[cle] = invalide;
+  $(cle).closest('.champ').classList.toggle('invalide', invalide);
+  $(cle).setAttribute('aria-invalid', String(invalide));
 }
 
 function remplirChampsDuSens() {
@@ -156,10 +158,8 @@ function remplirChampsDuSens() {
   $('nom-arrivee').textContent = PAYS[arrivee].nom;
   $('libelle-depart').textContent = `Dépôt au ${PAYS[depart].nom}`;
   $('libelle-arrivee').textContent = `Retrait au ${PAYS[arrivee].nom}`;
-  $('taux').value = enTexte(reglageTaux().valeur);
-  $('champ-taux').classList.remove('invalide');
-  $('taux').setAttribute('aria-invalid', 'false');
-  tauxSaisiInvalide = false;
+  remplirChamp('change');
+  remplirChamp('commission');
 }
 
 function lireMontant() {
@@ -178,9 +178,10 @@ function rendre() {
   const dDep = deviseDepart(sens);
   const dArr = deviseArrivee(sens);
   const envoi = reglages.mode === 'envoi';
-  const choix = tauxReelActuel();
+  const choix = choisirTaux(reglages.cacheTaux);
   const reel = choix.reel;
-  afficherTauxReel(choix);
+  afficherTauxDuJour(choix);
+  $('avis-commission').hidden = !reglages.avisCommission;
   $('avis-stockage').hidden = stockageOk;
   $('masquer-gain').checked = reglages.masquerGain;
 
@@ -194,21 +195,16 @@ function rendre() {
   $('montant').closest('.champ').classList.toggle('invalide', Boolean(montant.erreur));
   $('montant').setAttribute('aria-invalid', String(Boolean(montant.erreur)));
 
-  // Taux de l'intermédiaire
-  const rt = reglageTaux();
-  const fixe = rt.mode === 'fixe';
-  presser('type-fixe', fixe);
-  presser('type-pourcent', !fixe);
-  $('prefixe-taux').textContent = fixe ? '1 MAD =' : sens === 'ma-cm' ? 'Réel −' : 'Réel +';
-  $('suffixe-taux').textContent = fixe ? 'FCFA' : '%';
-  $('taux').placeholder = fixe ? (reel ? formaterNombre(reel, 2) : '60') : '3';
-  const taux = tauxSaisiInvalide ? null : tauxIntermediaire(rt, sens, reel);
-  const tauxVide = rt.valeur === null && $('taux').value.trim() === '';
-  $('champ-taux').classList.toggle('a-remplir', tauxVide);
-  let aideTaux = "Le taux que vous annoncez au client. Il sera mémorisé pour ce sens.";
-  if ($('champ-taux').classList.contains('invalide')) aideTaux = fixe ? 'Taux non reconnu. Exemple : 60 ou 59,5.' : 'Pourcentage entre 0 et 100. Exemple : 3.';
-  else if (!tauxVide && fixe) aideTaux = `Mémorisé pour le sens ${PAYS[depart].nom} → ${PAYS[arrivee].nom}.`;
-  else if (!tauxVide) aideTaux = taux ? `Soit ${formaterTaux(taux)}.` : 'Taux réel indisponible : passez en taux fixe.';
+  // Taux de change et commission
+  const taux = saisieInvalide.change ? null : reglages.change[sens];
+  const pourcentage = saisieInvalide.commission ? null : reglages.commission[sens];
+  const saisieOk = taux !== null && pourcentage !== null;
+  $('champs-taux').hidden = reglages.masquerGain;
+  $('taux-masque').hidden = !reglages.masquerGain;
+  $('alerte-taux').textContent = tauxSuspect(taux, reel) ? `Vérifiez votre taux : il est loin du taux du jour (${formaterNombre(reel, 2)}).` : '';
+  let aideTaux = `${envoi ? 'La commission est retirée du montant envoyé.' : 'La commission est ajoutée à ce que le client donne.'} Taux et commission mémorisés pour ce sens.`;
+  if (saisieInvalide.change) aideTaux = 'Taux non reconnu. Exemple : 60 ou 59,5.';
+  else if (saisieInvalide.commission) aideTaux = 'Commission entre 0 et 100 %. Exemple : 3.';
   $('aide-taux').textContent = aideTaux;
 
   // Frais
@@ -219,9 +215,9 @@ function rendre() {
   // Calcul
   let resultat = null;
   let erreurCalcul = '';
-  if (montant.nombre && taux) {
+  if (montant.nombre && saisieOk) {
     resultat = calculer({
-      sens, mode: reglages.mode, montant: montant.nombre, taux, reel,
+      sens, mode: reglages.mode, montant: montant.nombre, taux, pourcentage, reel,
       fraisDepart: fraisDuMoyen(reglages, depart, idDep),
       fraisArrivee: fraisDuMoyen(reglages, arrivee, idArr),
     });
@@ -243,9 +239,9 @@ function rendre() {
   afficherEnregistrement();
 
   if (!resultat) {
-    let aide = "Saisissez le montant et votre taux : le résultat s'affiche ici.";
+    let aide = "Saisissez le montant : le résultat s'affiche ici.";
     if (montant.erreur || erreurCalcul) aide = 'Corrigez la saisie pour voir le résultat.';
-    else if (montant.nombre && !taux) aide = fixe ? 'Saisissez votre taux pour lancer le calcul.' : 'Sans taux réel, impossible d\'appliquer un pourcentage. Passez en taux fixe.';
+    else if (montant.nombre && !saisieOk) aide = saisieInvalide.change ? 'Saisissez votre taux de change.' : 'Corrigez votre commission.';
     $('aide-resultat').textContent = aide;
     return;
   }
@@ -255,46 +251,32 @@ function rendre() {
   $('libelle-secondaire').textContent = envoi ? 'Le client vous donne' : 'Il reçoit, net';
   $('valeur-secondaire').textContent = envoi ? formaterMontant(resultat.totalPaye, dDep) : formaterMontant(resultat.recu, dArr);
   $('details').replaceChildren(
-    ligneDetail('Taux appliqué', formaterTaux(taux)),
+    ...(reglages.masquerGain ? [] : [ligneDetail('Taux de change', formaterTaux(taux))]),
     ligneDetail(`Frais de dépôt (${trouverMoyen(depart, idDep).nom})`, formaterMontant(resultat.fraisDepot, dDep)),
     ligneDetail(`Frais de retrait (${trouverMoyen(arrivee, idArr).nom})`, formaterMontant(resultat.fraisRetrait, dArr)),
   );
-  afficherGain(resultat, dArr, dDep);
+  afficherCommission(resultat, dArr, dDep);
 }
 
 const DEVISE_AFFICHEE = { MAD: 'MAD', XAF: 'FCFA' };
 
-function afficherGain(resultat, dArr, dDep) {
-  const bloc = $('gain');
+function afficherCommission(resultat, dArr, dDep) {
   const masque = reglages.masquerGain;
-  const gain = resultat.gain;
-  bloc.classList.remove('perte', 'neutre');
+  const { commission, estimation } = resultat;
+  $('gain').classList.toggle('neutre', masque);
   presser('basculer-gain', masque);
-  $('basculer-gain').setAttribute('aria-label', masque ? 'Afficher le gain' : 'Masquer le gain');
-  $('masquer-gain').checked = masque;
-  let libelle = 'Votre gain';
-  let valeur = '';
-  let equivalent = '';
-  if (masque) {
-    bloc.classList.add('neutre');
-    libelle = 'Gain masqué';
-    valeur = '• • • • •';
-  } else if (!gain) {
-    bloc.classList.add('neutre');
-    libelle = 'Gain inconnu';
-    valeur = 'Sans taux réel';
-  } else if (gain.perte) {
-    bloc.classList.add('perte');
-    libelle = 'Perte : votre taux est meilleur que le réel';
-    valeur = `− ${formaterMontant(-gain.montant, dArr)}`;
-    equivalent = `≈ ${formaterMontant(-gain.equivalent, dDep)}`;
-  } else {
-    valeur = formaterMontant(gain.montant, dArr);
-    equivalent = `≈ ${formaterMontant(gain.equivalent, dDep)}`;
-  }
-  $('gain-libelle').textContent = libelle;
-  $('gain-valeur').textContent = valeur;
-  $('gain-equivalent').textContent = equivalent;
+  $('basculer-gain').setAttribute('aria-label', masque ? 'Afficher la commission' : 'Masquer la commission');
+  $('gain-libelle').textContent = masque ? 'Commission masquée' : `Votre commission (${formaterPourcent(resultat.pourcentage)})`;
+  $('gain-valeur').textContent = masque ? '• • • • •' : formaterMontant(commission, dDep);
+  $('gain-equivalent').textContent = masque || !commission
+    ? '' : `≈ ${formaterMontant(dansLesDeuxDevises(resultat.sens, commission, resultat.taux)[dArr], dArr)}`;
+  $('estimation').hidden = masque || estimation === null;
+  if (estimation === null) return;
+  // Un écart de moins d'un centime (arrondi des calculs) n'est pas une perte.
+  const perte = estimation < -0.005;
+  $('estimation-libelle').textContent = perte ? 'Perte estimée au taux du jour :' : 'Gain estimé au taux du jour :';
+  $('estimation-valeur').textContent = `${perte ? '−\u00a0' : ''}${formaterMontant(Math.abs(estimation), dDep)}`;
+  $('estimation-valeur').classList.toggle('negatif', perte);
 }
 
 /* ---------- Partage ---------- */
@@ -302,7 +284,7 @@ function afficherGain(resultat, dArr, dDep) {
 function sameResult(r) {
   const a = dernierResultat;
   if (!a || !r) return false;
-  return a.sens === r.sens && a.totalPaye === r.totalPaye && a.recu === r.recu && a.taux === r.taux;
+  return a.sens === r.sens && a.totalPaye === r.totalPaye && a.recu === r.recu && a.taux === r.taux && a.commission === r.commission;
 }
 
 function reinitialiserPartage() {
@@ -315,7 +297,7 @@ function reinitialiserPartage() {
 function texteRecap() {
   const { depart, arrivee } = pays();
   const { depart: idDep, arrivee: idArr } = reglages.moyens[reglages.sens];
-  return texteDePartage(dernierResultat, { depart: trouverMoyen(depart, idDep).nom, arrivee: trouverMoyen(arrivee, idArr).nom }, new Date());
+  return texteDePartage(dernierResultat, { depart: trouverMoyen(depart, idDep).nom, arrivee: trouverMoyen(arrivee, idArr).nom }, new Date(), reglages.masquerGain);
 }
 
 function marquerPartage(message) {
@@ -324,11 +306,13 @@ function marquerPartage(message) {
   $('confirmation').textContent = message;
 }
 
+const precision = () => (reglages.masquerGain ? ', sans taux ni commission.' : '.');
+
 async function lancerPartage() {
   if (!dernierResultat) return;
   const texte = texteRecap();
   const issue = await partager(texte);
-  if (issue === 'partage') marquerPartage('Récapitulatif partagé, sans votre gain.');
+  if (issue === 'partage') marquerPartage(`Récapitulatif partagé${precision()}`);
   if (issue === 'secours') {
     $('recap').value = texte;
     $('lien-whatsapp').href = lienWhatsapp(texte);
@@ -409,32 +393,25 @@ function brancher() {
     });
   }
 
-  for (const [id, mode] of [['type-fixe', 'fixe'], ['type-pourcent', 'pourcent']]) {
-    $(id).addEventListener('click', () => {
-      if (reglageTaux().mode === mode) return;
-      reglages.taux[reglages.sens] = { mode, valeur: null };
-      $('taux').value = '';
-      $('champ-taux').classList.remove('invalide');
-      tauxSaisiInvalide = false;
-      enregistrer();
+  for (const cle of ['change', 'commission']) {
+    $(cle).addEventListener('input', () => {
+      const texte = $(cle).value.trim();
+      const nombre = cle === 'commission' && texte === '' ? 0 : lireNombre(texte);
+      const valide = cle === 'change' ? nombre > 0 : nombre >= 0 && nombre < 100;
+      marquerChamp(cle, !valide);
+      if (valide) {
+        reglages[cle][reglages.sens] = nombre;
+        enregistrer();
+      }
       rendre();
-      $('taux').focus();
     });
   }
 
-  $('taux').addEventListener('input', () => {
-    const texte = $('taux').value.trim();
-    const rt = reglageTaux();
-    const nombre = texte === '' ? null : lireNombre(texte);
-    const valide = nombre === null || (rt.mode === 'fixe' ? nombre > 0 : nombre >= 0 && nombre < 100);
-    $('champ-taux').classList.toggle('invalide', !valide);
-    $('taux').setAttribute('aria-invalid', String(!valide));
-    tauxSaisiInvalide = !valide;
-    if (valide) {
-      reglages.taux[reglages.sens] = { mode: rt.mode, valeur: nombre };
-      enregistrer();
-    }
+  $('avis-commission-compris').addEventListener('click', () => {
+    reglages.avisCommission = false;
+    enregistrer();
     rendre();
+    $('montant').focus();
   });
 
   for (const [id, cle] of [['moyen-depart', 'depart'], ['moyen-arrivee', 'arrivee']]) {
@@ -452,19 +429,11 @@ function brancher() {
     rendre();
   };
   $('basculer-gain').addEventListener('click', () => masquerGain(!reglages.masquerGain));
-  $('masquer-gain').addEventListener('change', (event) => masquerGain(event.target.checked));
-
-  $('taux-manuel').addEventListener('input', () => {
-    const texte = $('taux-manuel').value.trim();
-    const nombre = texte === '' ? null : lireNombre(texte);
-    const valide = nombre === null || (Number.isFinite(nombre) && nombre > 0);
-    $('taux-manuel').closest('.champ').classList.toggle('invalide', !valide);
-    $('taux-manuel').setAttribute('aria-invalid', String(!valide));
-    if (!valide) return;
-    reglages.tauxManuel = nombre;
-    enregistrer();
-    rendre();
+  $('afficher-taux').addEventListener('click', () => {
+    masquerGain(false);
+    $('change').focus();
   });
+  $('masquer-gain').addEventListener('change', (event) => masquerGain(event.target.checked));
 
   $('enregistrer').addEventListener('click', enregistrerTransaction);
   $('ajouter-note').addEventListener('click', ouvrirNote);
@@ -473,17 +442,15 @@ function brancher() {
   $('copier').addEventListener('click', async () => {
     const ok = await copier($('recap').value, navigator, $('recap'));
     $('copier').textContent = ok ? 'Texte copié' : 'Sélectionnez le texte pour le copier';
-    if (ok) marquerPartage('Texte copié, sans votre gain.');
+    if (ok) marquerPartage(`Texte copié${precision()}`);
   });
-  $('lien-whatsapp').addEventListener('click', () => marquerPartage('Récapitulatif envoyé vers WhatsApp, sans votre gain.'));
+  $('lien-whatsapp').addEventListener('click', () => marquerPartage(`Récapitulatif envoyé vers WhatsApp${precision()}`));
 
   const ouvrirReglages = () => {
     construireListeFrais();
-    $('taux-manuel').value = enTexte(reglages.tauxManuel);
     ouvrir($('reglages'));
   };
   $('ouvrir-reglages').addEventListener('click', ouvrirReglages);
-  $('taux-reel-saisir').addEventListener('click', ouvrirReglages);
 
   brancherPanneaux();
 }

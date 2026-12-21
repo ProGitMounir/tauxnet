@@ -22,14 +22,13 @@ function exemple() {
   const reglages = reglagesParDefaut();
   reglages.sens = 'cm-ma';
   reglages.mode = 'reception';
-  reglages.taux['ma-cm'] = { mode: 'fixe', valeur: 60 };
-  reglages.taux['cm-ma'] = { mode: 'pourcent', valeur: 3 };
+  reglages.change['ma-cm'] = 58.5;
+  reglages.commission['cm-ma'] = 6;
   reglages.moyens['ma-cm'] = { depart: 'autre-banque', arrivee: 'orange-money' };
   reglages.frais.CM['orange-money'] = { pourcent: 2, fixe: 0 };
   reglages.frais.MA['autre-banque'] = { pourcent: 0, fixe: 15 };
   reglages.masquerGain = true;
   reglages.guideVu = true;
-  reglages.tauxManuel = 61.799;
   reglages.cacheTaux = { madParEur: 11.04, date: 1, source: 'ExchangeRate-API', recupereLe: 2 };
   return reglages;
 }
@@ -46,9 +45,11 @@ test('sans données, ou avec des données illisibles, on part des réglages par 
   assert.deepEqual(load(fakeStorage(JSON.stringify({ version: 99, sens: 'cm-ma' }))), reglagesParDefaut());
 });
 
-test('par défaut : taux vides, espèces des deux côtés, gain visible', () => {
+test('par défaut : taux de 60 sans commission, espèces des deux côtés, gain visible', () => {
   const r = reglagesParDefaut();
-  assert.deepEqual(r.taux['ma-cm'], { mode: 'fixe', valeur: null });
+  assert.deepEqual(r.change, { 'ma-cm': 60, 'cm-ma': 60 });
+  assert.deepEqual(r.commission, { 'ma-cm': 0, 'cm-ma': 0 });
+  assert.equal(r.avisCommission, false);
   assert.deepEqual(r.moyens['ma-cm'], { depart: 'especes', arrivee: 'especes' });
   assert.equal(r.masquerGain, false);
   assert.deepEqual(Object.keys(r.frais.MA), ['autre-banque', 'wafacash', 'cash-plus']);
@@ -58,31 +59,41 @@ test('par défaut : taux vides, espèces des deux côtés, gain visible', () => 
 test('une valeur abîmée est remplacée, les autres sont gardées', () => {
   const abime = exemple();
   abime.sens = 'fr-cm';
-  abime.taux['cm-ma'] = { mode: 'pourcent', valeur: 150 };
+  abime.change['cm-ma'] = 0;
+  abime.commission['cm-ma'] = 150;
   abime.moyens['ma-cm'].arrivee = 'orange-money-maroc';
   abime.moyens['ma-cm'].depart = 'orange-money'; // moyen camerounais, pas marocain
   abime.frais.CM['mtn-momo'] = { pourcent: -1, fixe: 0 };
-  abime.tauxManuel = 'beaucoup';
   abime.cacheTaux = { madParEur: 11.04 };
   const lu = load(fakeStorage(JSON.stringify(abime)));
   const defaut = reglagesParDefaut();
   assert.equal(lu.sens, defaut.sens);
-  assert.deepEqual(lu.taux['cm-ma'], defaut.taux['cm-ma']);
-  assert.deepEqual(lu.taux['ma-cm'], { mode: 'fixe', valeur: 60 });
+  assert.deepEqual(lu.change, { 'ma-cm': 58.5, 'cm-ma': 60 });
+  assert.deepEqual(lu.commission, defaut.commission);
   assert.deepEqual(lu.moyens['ma-cm'], defaut.moyens['ma-cm']);
   assert.deepEqual(lu.frais.CM['mtn-momo'], { pourcent: 0, fixe: 0 });
   assert.deepEqual(lu.frais.CM['orange-money'], { pourcent: 2, fixe: 0 });
-  assert.equal(lu.tauxManuel, null);
   assert.equal(lu.cacheTaux, null);
   assert.equal(lu.masquerGain, true);
 });
 
-test('un pourcentage pas encore saisi est gardé', () => {
-  const r = reglagesParDefaut();
-  r.taux['cm-ma'] = { mode: 'pourcent', valeur: null };
+test('réglages de la 0.3.0 : taux fixe gardé, pourcentage devenu commission, message à afficher', () => {
+  const { change, commission, avisCommission, ...ancien } = exemple();
+  const lu = (taux) => load(fakeStorage(JSON.stringify({ ...ancien, tauxManuel: 61, taux })));
+  const a = lu({ 'ma-cm': { mode: 'fixe', valeur: 58 }, 'cm-ma': { mode: 'pourcent', valeur: 3 } });
+  assert.deepEqual(a.change, { 'ma-cm': 58, 'cm-ma': 60 });
+  assert.deepEqual(a.commission, { 'ma-cm': 0, 'cm-ma': 3 });
+  assert.equal(a.avisCommission, true);
+  assert.equal(a.sens, 'cm-ma');
+  assert.equal('tauxManuel' in a, false);
+  const b = lu({ 'ma-cm': { mode: 'fixe', valeur: null }, 'cm-ma': { mode: 'pourcent', valeur: 150 } });
+  assert.deepEqual([b.change, b.commission], [reglagesParDefaut().change, reglagesParDefaut().commission]);
+  // Le message reste jusqu'à « Compris », puis ne revient pas.
   const storage = fakeStorage();
-  save(r, storage);
-  assert.deepEqual(load(storage).taux['cm-ma'], { mode: 'pourcent', valeur: null });
+  save(a, storage);
+  assert.equal(load(storage).avisCommission, true);
+  save({ ...a, avisCommission: false }, storage);
+  assert.equal(load(storage).avisCommission, false);
 });
 
 test('stockage bloqué : l\'outil continue avec les réglages par défaut', () => {

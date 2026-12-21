@@ -1,12 +1,14 @@
 // Historique des transactions : lecture, écriture, totaux, export et import. Aucun accès à la page.
 // Il est rangé à part des réglages : une version plus ancienne de TauxNet ne peut pas l'effacer.
 
-import { SENS, calculerGain } from './core.js';
+import { SENS, dansLesDeuxDevises, estimerGain } from './core.js';
 
 export const KEY = 'tauxnet:historique';
 /** Copie d'un contenu devenu illisible, gardée au lieu d'être écrasée. */
 export const KEY_ILLISIBLE = `${KEY}:illisible`;
-export const VERSION = 1;
+/** Version 2 (0.4.0) : commission ajoutée. La version 1 se lit toujours ; l'ancienne application, elle, refuse d'écrire sur la 2. */
+export const VERSION = 2;
+const VERSIONS_LUES = [1, 2];
 export const NOTE_MAX = 80;
 export const PERIODES = ['jour', 'mois', 'tout'];
 
@@ -30,6 +32,9 @@ function lireTransaction(t) {
   if (!positif(t.remis) || !positif(t.recu) || !positif(t.taux)) return null;
   if (!positifOuNul(t.fraisDepot) || !positifOuNul(t.fraisRetrait)) return null;
   if (t.reel !== null && !positif(t.reel)) return null;
+  // Sans commission : transaction enregistrée avec la 0.3.0.
+  const ancienne = t.commission === undefined || t.commission === null;
+  if (!ancienne && (!positifOuNul(t.commission) || !positifOuNul(t.pourcentage) || t.pourcentage >= 100)) return null;
   return {
     id: t.id,
     date: t.date,
@@ -40,6 +45,8 @@ function lireTransaction(t) {
     recu: t.recu,
     taux: t.taux,
     reel: t.reel,
+    pourcentage: ancienne ? null : t.pourcentage,
+    commission: ancienne ? null : t.commission,
     moyenDepart: typeof t.moyenDepart === 'string' ? t.moyenDepart : '',
     moyenArrivee: typeof t.moyenArrivee === 'string' ? t.moyenArrivee : '',
     note: nettoyerNote(t.note),
@@ -67,7 +74,7 @@ export function lire(storage) {
     // traité juste après, comme un contenu illisible
   }
   if (estObjet(data) && data.version > VERSION) return { ...vide(), bloque: true };
-  if (!estObjet(data) || data.version !== VERSION || !Array.isArray(data.transactions)) {
+  if (!estObjet(data) || !VERSIONS_LUES.includes(data.version) || !Array.isArray(data.transactions)) {
     try {
       storage().setItem(KEY_ILLISIBLE, texte);
     } catch {
@@ -140,11 +147,18 @@ export function changerNote(storage, id, note) {
   });
 }
 
-/** Gain d'une transaction dans les deux devises, au taux réel de son jour. Null si ce taux est inconnu. */
+/** Gain estimé au taux du jour de la transaction, dans les deux devises. Null si ce taux est inconnu. */
+export function estimationDe(t) {
+  const estimation = estimerGain(t.sens, t.remis, t.recu + t.fraisRetrait, t.reel);
+  return estimation === null ? null : dansLesDeuxDevises(t.sens, estimation, t.reel);
+}
+
+/**
+ * Commission d'une transaction dans les deux devises, au taux appliqué ce jour-là.
+ * Une transaction de la 0.3.0 n'en a pas : son gain sur le taux la remplace, ou null s'il est inconnu.
+ */
 export function gainDe(t) {
-  const gain = calculerGain(t.sens, t.remis, t.taux, t.reel);
-  if (!gain) return null;
-  return t.sens === 'ma-cm' ? { XAF: gain.montant, MAD: gain.equivalent } : { MAD: gain.montant, XAF: gain.equivalent };
+  return t.commission === null ? estimationDe(t) : dansLesDeuxDevises(t.sens, t.commission, t.taux);
 }
 
 /** Transactions du jour, du mois en cours, ou toutes. */
@@ -158,16 +172,20 @@ export function filtrer(transactions, periode, maintenant = Date.now()) {
   });
 }
 
-/** Une perte se déduit ; un gain inconnu ne compte pas. */
+/**
+ * Totaux dans une devise. somme : commissions ; estimation : gains estimés au taux du jour, pertes déduites.
+ * sansTaux compte les transactions absentes de l'estimation.
+ */
 export function totaliser(transactions, devise) {
-  let somme = 0;
-  let inconnus = 0;
+  const total = { nombre: transactions.length, somme: 0, estimation: 0, sansTaux: 0 };
   for (const t of transactions) {
     const gain = gainDe(t);
-    if (gain) somme += gain[devise];
-    else inconnus += 1;
+    const estimation = estimationDe(t);
+    if (gain) total.somme += gain[devise];
+    if (estimation) total.estimation += estimation[devise];
+    else total.sansTaux += 1;
   }
-  return { nombre: transactions.length, somme, inconnus };
+  return total;
 }
 
 /** Nombre de transactions à signaler dans le rappel de sauvegarde, 0 s'il n'y a rien à rappeler. */
@@ -212,7 +230,7 @@ export function importer(storage, texte) {
   if (!estObjet(data) || data.application !== 'TauxNet' || data.contenu !== 'historique' || !Array.isArray(data.transactions)) {
     return { ok: false, raison: 'fichier' };
   }
-  if (data.version !== VERSION) return { ok: false, raison: data.version > VERSION ? 'version' : 'fichier' };
+  if (!VERSIONS_LUES.includes(data.version)) return { ok: false, raison: data.version > VERSION ? 'version' : 'fichier' };
   const bilan = { ok: true, ajoutees: 0, presentes: 0, ignorees: 0 };
   const ecrit = modifier(storage, (h) => {
     const connus = new Map(h.transactions.map((t) => [t.id, t]));

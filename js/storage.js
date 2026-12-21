@@ -1,7 +1,7 @@
 // Lecture et écriture des réglages. L'historique est à part, dans historique.js.
 // Pour passer un jour à une base en ligne, c'est dans ces deux fichiers qu'il faudra intervenir.
 
-import { MODES, MOYENS, SENS, trouverMoyen } from './core.js';
+import { MODES, MOYENS, SENS, TAUX_DEFAUT, trouverMoyen } from './core.js';
 import { estCacheValide } from './taux.js';
 
 // Le préfixe évite les conflits avec les autres projets hébergés sur le même domaine github.io.
@@ -18,10 +18,9 @@ export const reglagesParDefaut = () => ({
   version: VERSION,
   sens: 'ma-cm',
   mode: 'envoi',
-  taux: {
-    'ma-cm': { mode: 'fixe', valeur: null },
-    'cm-ma': { mode: 'fixe', valeur: null },
-  },
+  change: { 'ma-cm': TAUX_DEFAUT, 'cm-ma': TAUX_DEFAUT }, // FCFA pour 1 MAD
+  commission: { 'ma-cm': 0, 'cm-ma': 0 }, // en %
+  avisCommission: false, // message affiché après le passage à la 0.4.0
   moyens: {
     'ma-cm': { depart: 'especes', arrivee: 'especes' },
     'cm-ma': { depart: 'especes', arrivee: 'especes' },
@@ -30,7 +29,6 @@ export const reglagesParDefaut = () => ({
   masquerGain: false,
   deviseHistorique: 'MAD',
   guideVu: false,
-  tauxManuel: null,
   cacheTaux: null,
 });
 
@@ -38,15 +36,18 @@ const estNombre = (n, min, max = Infinity) => typeof n === 'number' && Number.is
 const estObjet = (v) => v !== null && typeof v === 'object';
 const possede = (objet, cle) => Object.prototype.hasOwnProperty.call(objet, cle);
 
-const lireTaux = (v) =>
-  estObjet(v) &&
-  ((v.mode === 'fixe' && (v.valeur === null || (estNombre(v.valeur, 0) && v.valeur > 0))) ||
-    (v.mode === 'pourcent' && (v.valeur === null || estNombre(v.valeur, 0, 100))))
-    ? { mode: v.mode, valeur: v.valeur }
-    : null;
-
 const lireFrais = (v) =>
   estObjet(v) && estNombre(v.pourcent, 0, 100) && estNombre(v.fixe, 0) ? { pourcent: v.pourcent, fixe: v.fixe } : null;
+
+/**
+ * Jusqu'à la 0.3.0, un seul réglage par sens : un taux fixe, ou un pourcentage du taux réel.
+ * Le taux fixe est gardé, sans commission ; le pourcentage devient la commission.
+ */
+function reprendreAncienTaux(ancien, sens, reglages) {
+  if (!estObjet(ancien)) return;
+  if (ancien.mode === 'fixe' && estNombre(ancien.valeur, 0) && ancien.valeur > 0) reglages.change[sens] = ancien.valeur;
+  if (ancien.mode === 'pourcent' && estNombre(ancien.valeur, 0, 100)) reglages.commission[sens] = ancien.valeur;
+}
 
 /** Lit les réglages. Chaque valeur abîmée est remplacée par sa valeur par défaut, les autres sont gardées. */
 export function load(storage) {
@@ -62,9 +63,17 @@ export function load(storage) {
   if (possede(SENS, data.sens)) reglages.sens = data.sens;
   if (MODES.includes(data.mode)) reglages.mode = data.mode;
 
+  const avantCommission = !estObjet(data.change);
+  reglages.avisCommission = avantCommission || data.avisCommission === true;
   for (const sens of Object.keys(SENS)) {
-    const taux = estObjet(data.taux) ? lireTaux(data.taux[sens]) : null;
-    if (taux) reglages.taux[sens] = taux;
+    if (avantCommission) {
+      if (estObjet(data.taux)) reprendreAncienTaux(data.taux[sens], sens, reglages);
+    } else {
+      const change = data.change[sens];
+      const commission = estObjet(data.commission) ? data.commission[sens] : null;
+      if (estNombre(change, 0) && change > 0) reglages.change[sens] = change;
+      if (estNombre(commission, 0, 100)) reglages.commission[sens] = commission;
+    }
 
     const moyens = estObjet(data.moyens) ? data.moyens[sens] : null;
     if (estObjet(moyens)) {
@@ -84,7 +93,6 @@ export function load(storage) {
   reglages.masquerGain = data.masquerGain === true;
   if (data.deviseHistorique === 'XAF') reglages.deviseHistorique = 'XAF';
   reglages.guideVu = data.guideVu === true;
-  if (estNombre(data.tauxManuel, 0) && data.tauxManuel > 0) reglages.tauxManuel = data.tauxManuel;
   if (estCacheValide(data.cacheTaux)) reglages.cacheTaux = data.cacheTaux;
   return reglages;
 }

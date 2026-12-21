@@ -1,5 +1,13 @@
 # Nouveautés de TauxNet
 
+## 0.4.0 (21 décembre 2026)
+
+- Nouveau calcul : votre taux de change et votre commission en % se règlent séparément, pour chaque sens.
+- Le taux de change est à 60 au départ, modifiable. Le taux du jour s'affiche pour information et ne change plus le calcul.
+- La commission est retirée si le client envoie, ajoutée s'il veut un montant net.
+- Le récapitulatif montre le taux et la commission. « Masquer la commission » cache les deux.
+- L'historique additionne vos commissions et estime votre gain au taux du jour. Vos anciennes transactions sont gardées.
+
 ## 0.3.0 (21 décembre 2026)
 
 - Historique : enregistrez une transaction en un appui et retrouvez-la avec son taux, ses frais et votre gain.
