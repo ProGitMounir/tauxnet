@@ -1,9 +1,10 @@
 // Service worker : garde une copie des fichiers du site pour qu'il s'ouvre sans réseau.
-// Réseau d'abord (la version en ligne est toujours la plus récente), copie locale si le réseau manque.
+// Tous les fichiers viennent de la même version : une page ancienne avec un script récent bloquerait l'application.
+// Une nouvelle version s'installe en entier à côté, puis la page affiche « Nouvelle version disponible ».
 // Le taux du jour ne passe jamais par ici : il est gardé par l'application (js/taux.js).
 
-const CACHE = 'tauxnet-0.2.0'; // suit la version : « npm run version-suivante 0.2.0 »
-const DELAI_RESEAU = 3000; // ms
+const CACHE = 'tauxnet-0.2.1'; // suit la version : « npm run version-suivante 0.2.0 »
+const EN_LOCAL = self.location.hostname === 'localhost'; // en développement, toujours les fichiers du disque
 const FICHIERS = [
   './',
   'index.html',
@@ -13,6 +14,7 @@ const FICHIERS = [
   'css/tokens.css',
   'css/app.css',
   'js/app.js',
+  'js/demarrage.js',
   'js/core.js',
   'js/partage.js',
   'js/storage.js',
@@ -40,17 +42,8 @@ self.addEventListener('fetch', (e) => {
   url.search = '';
   if (e.request.method !== 'GET' || !ADRESSES.has(url.href)) return;
   e.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    const copie = await cache.match(url.href);
-    // « no-cache » : sinon le navigateur peut resservir l'ancienne version pendant 10 minutes (réglage de GitHub Pages).
-    const reseau = fetch(url.href, { cache: 'no-cache' }).then(async (reponse) => {
-      if (reponse.ok) await cache.put(url.href, reponse.clone());
-      else if (copie) return copie; // 404 ou 5xx pendant un déploiement : la copie locale vaut mieux
-      return reponse;
-    });
-    if (!copie) return reseau;
-    // Réseau trop lent ou absent : la copie locale sert au bout de 3 s.
-    const delai = new Promise((suite) => setTimeout(() => suite(copie), DELAI_RESEAU));
-    return Promise.race([reseau.catch(() => copie), delai]);
+    const copie = await (await caches.open(CACHE)).match(url.href);
+    if (EN_LOCAL) return fetch(url.href, { cache: 'no-store' }).catch(() => copie || Response.error());
+    return copie || fetch(url.href, { cache: 'no-cache' });
   })());
 });

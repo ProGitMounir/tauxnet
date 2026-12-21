@@ -543,7 +543,8 @@ function preparerInstallation() {
   }
 }
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+function preparerMiseAJour() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); // sans lui, le site marche quand même en ligne
   // Le cache porte le numéro de version : s'il diffère de celui de la page, la page affichée est ancienne.
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
@@ -572,8 +573,16 @@ async function chercherNouvelleVersion() {
 remplirChampsDuSens();
 brancher();
 rendre();
-preparerInstallation();
+document.documentElement.setAttribute('data-pret', 'oui'); // lu par demarrage.js
 actualiserTaux();
+// Installation et mises à jour sont un plus : une erreur ici ne doit jamais bloquer le calcul.
+for (const preparer of [preparerInstallation, preparerMiseAJour]) {
+  try {
+    preparer();
+  } catch (erreur) {
+    console.warn(erreur);
+  }
+}
 // Une app installée peut rester ouverte des jours : le taux se recharge quand elle revient au premier plan.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;

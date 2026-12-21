@@ -39,6 +39,7 @@ npm test    # lance les tests
 | `js/storage.js` | Lecture et enregistrement des réglages |
 | `js/partage.js` | Menu de partage, copie, lien WhatsApp |
 | `js/app.js` | Écran, réglages et partage |
+| `js/demarrage.js` | Propose une réparation si l'application ne démarre pas |
 | `css/tokens.css` | Couleurs, police, thèmes clair et sombre |
 | `css/app.css` | Mise en page, sur téléphone et ordinateur |
 | `tests/` | Tests des calculs, du taux, des réglages, du partage et de la publication |

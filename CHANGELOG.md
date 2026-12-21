@@ -1,5 +1,10 @@
 # Nouveautés de TauxNet
 
+## 0.2.1 (21 décembre 2026)
+
+- Correction : après une mise à jour, l'application pouvait s'afficher sans répondre, dans Firefox comme dans les autres navigateurs.
+- Si l'application ne démarre pas, un bouton « Réparer » la recharge en gardant vos réglages.
+
 ## 0.2.0 (21 décembre 2026)
 
 - Le numéro de version s'affiche en bas de la page. Donnez-le si vous signalez un problème.
