@@ -18,6 +18,7 @@
   <link rel="preconnect" href="https://open.er-api.com" crossorigin>
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
+  <script defer src="js/demarrage.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -42,6 +43,11 @@
     </div>
 
     <p class="avis" id="avis-stockage" role="status" hidden>Ce navigateur n'enregistre pas vos réglages : vous les perdrez en fermant la page.</p>
+
+    <div class="avis avis-version" id="avis-demarrage" role="alert" hidden>
+      <span>TauxNet n'a pas pu démarrer. Si le problème revient, mettez votre navigateur à jour.</span>
+      <button type="button" class="lien" id="reparer">Réparer</button>
+    </div>
 
     <div class="avis avis-version" id="avis-version" role="status" hidden>
       <span>Nouvelle version disponible.</span>
@@ -152,7 +158,7 @@
       <p>Outil de calcul uniquement. Ne réalise aucun transfert. Les données restent sur votre appareil.</p>
       <p><button type="button" class="lien" id="installer" hidden>Installer TauxNet sur l'écran d'accueil</button></p>
       <p>Taux fournis par <a href="https://www.exchangerate-api.com" rel="noopener">ExchangeRate-API</a>. 1 € = 655,957 FCFA.</p>
-      <p>Version <span id="version">0.2.0</span></p>
+      <p>Version <span id="version">0.2.1</span></p>
     </footer>
   </div>
 
