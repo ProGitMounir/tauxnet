@@ -38,13 +38,16 @@ export const MOYENS = {
   ],
 };
 
+/** Taux de change proposé au départ, en FCFA pour 1 MAD. Chaque intermédiaire peut le modifier. */
+export const TAUX_DEFAUT = 60;
+
 export const SANS_FRAIS = Object.freeze({ pourcent: 0, fixe: 0 });
 
 export const ERREURS = {
   montant: 'Saisissez un montant supérieur à 0.',
   montantIllisible: 'Montant non reconnu. Séparez les milliers par des espaces : 100 000 ou 1 700,50.',
   taux: 'Saisissez un taux supérieur à 0.',
-  pourcent: 'Le pourcentage doit être compris entre 0 et 100.',
+  commission: 'La commission doit être comprise entre 0 et 100 %.',
   fraisNegatifs: 'Les frais ne peuvent pas être négatifs.',
   fraisTrop: 'Les frais doivent être inférieurs à 100 %.',
   fraisDepassent: 'Les frais dépassent le montant.',
@@ -82,26 +85,14 @@ export function lireMontantSaisi(texte) {
   return nombre;
 }
 
-/** Taux réel (FCFA pour 1 MAD) à partir du nombre de MAD pour 1 euro. */
+/** Taux du jour (FCFA pour 1 MAD) à partir du nombre de MAD pour 1 euro. */
 export function tauxReel(madParEur) {
   return estPositif(madParEur) ? XAF_PAR_EUR / madParEur : null;
 }
 
-/**
- * Taux de l'intermédiaire.
- * reglage : { mode: 'fixe', valeur } ou { mode: 'pourcent', valeur }.
- * En pourcentage, le signe dépend du sens : le client reçoit moins de FCFA (Maroc → Cameroun)
- * ou paie plus de FCFA (Cameroun → Maroc). Renvoie null si le taux ne peut pas être calculé.
- */
-export function tauxIntermediaire(reglage, sens, reel) {
-  if (!reglage) return null;
-  if (reglage.mode === 'fixe') return estPositif(reglage.valeur) ? reglage.valeur : null;
-  if (reglage.mode === 'pourcent') {
-    const x = reglage.valeur;
-    if (!estPositifOuNul(x) || x >= 100 || !estPositif(reel)) return null;
-    return sens === 'ma-cm' ? reel * (1 - x / 100) : reel * (1 + x / 100);
-  }
-  return null;
+/** Le taux saisi s'écarte-t-il de plus de 10 % du taux du jour ? Souvent une faute de frappe : 6 ou 600 au lieu de 60. */
+export function tauxSuspect(taux, reel) {
+  return estPositif(taux) && estPositif(reel) && Math.abs(taux / reel - 1) > 0.1;
 }
 
 /** Erreur d'un réglage de frais, ou null s'il est valide. */
@@ -123,23 +114,30 @@ const convertirInverse = (montant, sens, taux) => (sens === 'ma-cm' ? montant / 
  * Calcule un transfert.
  * - mode 'envoi' : montant = ce que le client remet à l'intermédiaire (devise de départ) ;
  * - mode 'reception' : montant = ce que le destinataire doit recevoir net (devise d'arrivée).
- * Les frais sont toujours payés par le client. Aucun arrondi : seul l'affichage arrondit.
+ * pourcentage : commission de l'intermédiaire, calculée sur ce montant annoncé, dans la devise de départ.
+ * Elle est retirée de ce que le client envoie, ou ajoutée à ce qu'il donne quand il veut un montant net.
+ * Les frais des opérateurs sont à part, toujours payés par le client, et ne portent pas de commission.
+ * Le taux du jour (reel) sert seulement à l'estimation. Aucun arrondi : seul l'affichage arrondit.
  */
-export function calculer({ sens, mode, montant, taux, reel = null, fraisDepart = SANS_FRAIS, fraisArrivee = SANS_FRAIS }) {
+export function calculer({ sens, mode, montant, taux, pourcentage = 0, reel = null, fraisDepart = SANS_FRAIS, fraisArrivee = SANS_FRAIS }) {
   if (!SENS[sens] || !MODES.includes(mode)) throw new Error('Sens ou mode inconnu');
   if (!estPositif(montant)) return { ok: false, erreur: ERREURS.montant };
   if (!estPositif(taux)) return { ok: false, erreur: ERREURS.taux };
+  if (!estPositifOuNul(pourcentage) || pourcentage >= 100) return { ok: false, erreur: ERREURS.commission };
   const erreur = erreurFrais(fraisDepart) || erreurFrais(fraisArrivee);
   if (erreur) return { ok: false, erreur };
 
   let remis;
   let converti;
+  let commission;
   if (mode === 'envoi') {
     remis = montant;
-    converti = convertir(remis, sens, taux);
+    commission = (remis * pourcentage) / 100;
+    converti = convertir(remis - commission, sens, taux);
   } else {
+    commission = (convertirInverse(montant, sens, taux) * pourcentage) / 100;
     converti = (montant + fraisArrivee.fixe) / (1 - fraisArrivee.pourcent / 100);
-    remis = convertirInverse(converti, sens, taux);
+    remis = convertirInverse(converti, sens, taux) + commission;
   }
 
   const fraisRetrait = calculerFrais(converti, fraisArrivee);
@@ -156,26 +154,26 @@ export function calculer({ sens, mode, montant, taux, reel = null, fraisDepart =
     remis,
     fraisDepot,
     totalPaye: remis + fraisDepot,
+    pourcentage,
+    commission,
     converti,
     fraisRetrait,
     recu,
-    gain: calculerGain(sens, remis, taux, reel),
+    estimation: estimerGain(sens, remis, converti, reel),
   };
 }
 
 /**
- * Gain de l'intermédiaire : seulement l'écart de taux, les frais vont aux opérateurs.
- * montant : dans la devise d'arrivée ; equivalent : dans la devise de départ.
- * Renvoie null sans taux réel. Un montant négatif est une perte.
+ * Gain estimé au taux du jour, dans la devise de départ : ce que l'intermédiaire garde, moins ce que
+ * lui coûte le montant converti s'il l'achète à ce taux. Négatif : perte. Null sans taux du jour.
  */
-export function calculerGain(sens, remis, taux, reel) {
-  if (!estPositif(reel)) return null;
-  if (sens === 'ma-cm') {
-    const montant = remis * (reel - taux);
-    return { montant, equivalent: montant / reel, perte: montant < 0 };
-  }
-  const montant = remis * (1 / reel - 1 / taux);
-  return { montant, equivalent: montant * reel, perte: montant < 0 };
+export function estimerGain(sens, remis, converti, reel) {
+  return estPositif(reel) ? remis - convertirInverse(converti, sens, reel) : null;
+}
+
+/** Montant de la devise de départ exprimé dans les deux devises, au taux donné. */
+export function dansLesDeuxDevises(sens, montant, taux) {
+  return sens === 'ma-cm' ? { MAD: montant, XAF: montant * taux } : { MAD: montant / taux, XAF: montant };
 }
 
 const formateurs = {};
@@ -205,6 +203,11 @@ export function formaterTaux(taux) {
   return `1\u00a0MAD = ${formaterNombre(taux, 0, 3)}\u00a0FCFA`;
 }
 
+/** « 3 % », « 2,5 % ». */
+export function formaterPourcent(pourcentage) {
+  return `${formaterNombre(pourcentage, 0, 2)}\u00a0%`;
+}
+
 const formateurDate = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 /** « 20/12/2026 ». */
@@ -213,18 +216,24 @@ export function formaterDate(date) {
 }
 
 /**
- * Texte envoyé au client par le menu de partage. Il ne contient jamais le gain.
+ * Texte envoyé au client par le menu de partage. Il ne contient jamais l'estimation du gain.
+ * masquer : retire aussi le taux et la commission.
  * noms : { depart, arrivee } = noms des moyens de paiement, pour libeller les frais.
  */
-export function texteDePartage(resultat, noms, date) {
+export function texteDePartage(resultat, noms, date, masquer = false) {
   const { sens } = resultat;
   const depart = deviseDepart(sens);
   const arrivee = deviseArrivee(sens);
   const lignes = [
     `Transfert ${PAYS[SENS[sens].depart].nom} → ${PAYS[SENS[sens].arrivee].nom}`,
     `Vous donnez : ${formaterMontant(resultat.totalPaye, depart)}`,
-    `Taux : ${formaterTaux(resultat.taux)}`,
   ];
+  if (!masquer) {
+    lignes.push(`Taux : ${formaterTaux(resultat.taux)}`);
+    if (resultat.commission > 0) {
+      lignes.push(`Commission (${formaterPourcent(resultat.pourcentage)}) : ${formaterMontant(resultat.commission, depart)}`);
+    }
+  }
   if (resultat.fraisDepot > 0) {
     lignes.push(`Frais de dépôt (${noms.depart}) : ${formaterMontant(resultat.fraisDepot, depart)}`);
   }

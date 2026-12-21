@@ -1,8 +1,8 @@
 // Écran Historique : total, liste par jour, détail d'une transaction, export et import.
 
-import { PAYS, SENS, deviseArrivee, deviseDepart, formaterDate, formaterMontant, formaterNombre, formaterTaux, trouverMoyen } from './core.js';
+import { PAYS, SENS, deviseArrivee, deviseDepart, formaterDate, formaterMontant, formaterNombre, formaterPourcent, formaterTaux, trouverMoyen } from './core.js';
 import {
-  KEY, aSauvegarder, changerNote, exporter, filtrer, gainDe, importer, lire, marquerSauvegarde, remettre, supprimer, totaliser,
+  KEY, aSauvegarder, changerNote, estimationDe, exporter, filtrer, gainDe, importer, lire, marquerSauvegarde, remettre, supprimer, totaliser,
 } from './historique.js';
 import { $, DRAPEAUX, fermer, heureLisible, ligneDetail, navigateurStockage, ouvrir, panneauOuvert, presser, surIos } from './page.js';
 
@@ -44,6 +44,8 @@ function montantCourt(montant, devise) {
   const texte = formaterMontant(montant, devise);
   return devise === 'MAD' ? texte.replace(/,00(?=\u00a0MAD$)/, '') : texte;
 }
+
+const signer = (montant, devise) => `${montant < 0 ? '−\u00a0' : ''}${formaterMontant(Math.abs(montant), devise)}`;
 
 function afficherSigne(t, devise) {
   if (reglages.masquerGain) return { texte: CACHE_GAIN, classe: 'inconnu' };
@@ -113,29 +115,17 @@ function afficherListe(choisies) {
 function afficherTotal(choisies) {
   const devise = reglages.deviseHistorique;
   const masque = reglages.masquerGain;
-  const { nombre, somme, inconnus } = totaliser(choisies, devise);
-  const inconnu = nombre > 0 && inconnus === nombre;
-  let titre = 'Vos gains';
-  let valeur = formaterMontant(somme, devise);
-  let classe = 'positif';
-  if (masque) {
-    titre = 'Gains masqués';
-    valeur = '• • • • •';
-    classe = 'inconnu';
-  } else if (inconnu) {
-    valeur = 'Inconnus';
-    classe = 'inconnu';
-  } else if (somme < 0) {
-    titre = 'Perte totale';
-    valeur = `−\u00a0${formaterMontant(-somme, devise)}`;
-    classe = 'negatif';
-  }
-  $('total-titre').textContent = titre;
-  $('total-valeur').textContent = valeur;
+  const { nombre, somme, estimation, sansTaux } = totaliser(choisies, devise);
+  $('total-titre').textContent = masque ? 'Commissions masquées' : 'Vos commissions';
+  $('total-valeur').textContent = masque ? '• • • • •' : signer(somme, devise);
+  $('total-estimation').hidden = masque || sansTaux === nombre;
+  $('total-estimation-valeur').textContent = signer(estimation, devise);
+  $('total-estimation-valeur').className = estimation < 0 ? 'negatif' : '';
+  const classe = masque ? 'inconnu' : somme < 0 ? 'negatif' : 'positif';
   $('total-valeur').className = `total-valeur ${classe}`;
-  $('total-compte').textContent = pluriel(nombre, 'transaction', 'transactions') + (inconnus ? `, dont ${formaterNombre(inconnus, 0)} sans gain connu` : '');
+  $('total-compte').textContent = pluriel(nombre, 'transaction', 'transactions') + (sansTaux ? `, dont ${formaterNombre(sansTaux, 0)} sans taux du jour` : '');
   presser('total-oeil', masque);
-  $('total-oeil').setAttribute('aria-label', masque ? 'Afficher les gains' : 'Masquer les gains');
+  $('total-oeil').setAttribute('aria-label', masque ? 'Afficher les commissions' : 'Masquer les commissions');
   for (const p of ['jour', 'mois', 'tout']) presser(`periode-${p}`, p === periode);
   presser('total-mad', devise === 'MAD');
   presser('total-fcfa', devise === 'XAF');
@@ -177,17 +167,34 @@ function ouvrirDetail(id) {
   const dDep = deviseDepart(t.sens);
   const dArr = deviseArrivee(t.sens);
   const date = new Date(t.date);
-  const gain = afficherSigne(t, dArr);
+  const masque = reglages.masquerGain;
+  const lignesGain = [];
+  if (masque) {
+    lignesGain.push(ligneDetail('Taux et commission', CACHE_GAIN, 'inconnu'));
+  } else {
+    const gain = gainDe(t);
+    const estimation = estimationDe(t);
+    const valeur = gain ? signer(gain[dDep], dDep) : 'Inconnu';
+    const classe = !gain ? 'inconnu' : gain[dDep] < 0 ? 'negatif' : 'positif';
+    if (t.commission === null) {
+      lignesGain.push(ligneDetail(classe === 'negatif' ? 'Perte' : 'Votre gain', valeur, classe));
+    } else {
+      lignesGain.push(
+        ligneDetail(`Votre commission (${formaterPourcent(t.pourcentage)})`, valeur, classe),
+        ligneDetail('Gain estimé au taux du jour', estimation ? signer(estimation[dDep], dDep) : 'Inconnu', estimation && estimation[dDep] < 0 ? 'negatif' : ''),
+      );
+    }
+  }
   $('titre-detail').textContent = `${PAYS[depart].nom} → ${PAYS[arrivee].nom}`;
   $('detail-date').textContent = `Le ${formaterDate(date)} à ${heureLisible(date)}`;
   $('detail-recu').textContent = formaterMontant(t.recu, dArr);
   $('detail-lignes').replaceChildren(
     ligneDetail('Donné par le client', formaterMontant(t.remis + t.fraisDepot, dDep)),
-    ligneDetail('Taux appliqué', formaterTaux(t.taux)),
-    ligneDetail('Taux réel ce jour-là', t.reel ? `1\u00a0MAD = ${formaterNombre(t.reel, 2)}\u00a0FCFA` : 'Inconnu'),
+    ...(masque ? [] : [ligneDetail('Taux de change', formaterTaux(t.taux))]),
+    ligneDetail('Taux du jour', t.reel ? `1\u00a0MAD = ${formaterNombre(t.reel, 2)}\u00a0FCFA` : 'Inconnu'),
     ligneDetail(`Frais de dépôt (${nomMoyen(depart, t.moyenDepart)})`, formaterMontant(t.fraisDepot, dDep)),
     ligneDetail(`Frais de retrait (${nomMoyen(arrivee, t.moyenArrivee)})`, formaterMontant(t.fraisRetrait, dArr)),
-    ligneDetail(gain.classe === 'negatif' ? 'Perte' : 'Votre gain', gain.texte, gain.classe),
+    ...lignesGain,
   );
   $('detail-note').value = t.note;
   $('detail-erreur').textContent = '';

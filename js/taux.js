@@ -76,22 +76,16 @@ export function estCacheValide(cache) {
 }
 
 /**
- * Taux réel à utiliser.
- * manuel : taux saisi à la main (FCFA pour 1 MAD), prioritaire tant qu'il est défini.
- * Renvoie { reel, origine: 'manuel' | 'api' | 'aucun', date, source, aJour }.
+ * Taux du jour à afficher. Renvoie { reel, date, source, aJour } ; reel vaut null s'il est inconnu.
  */
-export function choisirTaux({ cache = null, manuel = null } = {}, maintenant = Date.now()) {
-  if (typeof manuel === 'number' && Number.isFinite(manuel) && manuel > 0) {
-    return { reel: manuel, origine: 'manuel', date: null, source: null, aJour: true };
-  }
+export function choisirTaux(cache = null, maintenant = Date.now()) {
   if (estCacheValide(cache)) {
     return {
       reel: tauxReel(cache.madParEur),
-      origine: 'api',
       date: cache.date || cache.recupereLe,
       source: cache.source || null,
       aJour: !dansLeFutur(cache, maintenant) && maintenant - cache.recupereLe <= PERIME_APRES,
     };
   }
-  return { reel: null, origine: 'aucun', date: null, source: null, aJour: false };
+  return { reel: null, date: null, source: null, aJour: false };
 }

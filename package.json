@@ -1,6 +1,6 @@
 {
   "name": "tauxnet",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Calculer un transfert d'argent entre le Maroc et le Cameroun : montant à donner, montant net reçu et gain de l'intermédiaire.",
   "type": "module",
