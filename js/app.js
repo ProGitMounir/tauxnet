@@ -8,20 +8,16 @@ import {
 import { choisirTaux, doitActualiser, recupererTaux } from './taux.js';
 import { fraisDuMoyen, load, save, stockageDisponible } from './storage.js';
 import { copier, lienWhatsapp, partager } from './partage.js';
-
-const $ = (id) => document.getElementById(id);
-const navigateurStockage = () => window.localStorage;
+import { ajouter, changerNote, lire } from './historique.js';
+import { preparerHistorique } from './ecran-historique.js';
+import { $, DRAPEAUX, brancherPanneaux, fermer, heureLisible, ligneDetail, navigateurStockage, ouvrir, presser, surIos } from './page.js';
 
 const reglages = load(navigateurStockage);
 const stockageOk = stockageDisponible(navigateurStockage);
 let chargementTaux = false;
 let dernierResultat = null;
+let idEnregistre = null; // transaction déjà enregistrée pour le résultat affiché
 let tauxSaisiInvalide = false; // saisie du taux illisible : le taux mémorisé reste intact
-
-const DRAPEAUX = {
-  MA: '<svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#C1272D"/><polygon points="15,5 17.94,14.05 10.24,8.45 19.76,8.45 12.06,14.05" fill="none" stroke="#006233" stroke-width="0.9"/></svg>',
-  CM: '<svg viewBox="0 0 30 20"><rect width="10" height="20" fill="#007A5E"/><rect x="10" width="10" height="20" fill="#CE1126"/><rect x="20" width="10" height="20" fill="#FCD116"/><polygon points="15,7 15.68,9.07 17.85,9.07 16.09,10.36 16.76,12.43 15,11.15 13.24,12.43 13.91,10.36 12.15,9.07 14.32,9.07" fill="#FCD116"/></svg>',
-};
 
 const enTexte = (nombre) => (typeof nombre === 'number' ? String(nombre).replace('.', ',') : '');
 const enregistrer = () => save(reglages, navigateurStockage);
@@ -29,13 +25,12 @@ const pays = () => SENS[reglages.sens];
 
 /* ---------- Taux réel ---------- */
 
-const heure = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const jour = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' });
 
 function dateLisible(ms) {
   const date = new Date(ms);
   const memeJour = date.toDateString() === new Date().toDateString();
-  return `${memeJour ? "aujourd'hui" : `le ${jour.format(date)}`} à ${heure.format(date).replace(':', 'h')}`;
+  return `${memeJour ? "aujourd'hui" : `le ${jour.format(date)}`} à ${heureLisible(date)}`;
 }
 
 function tauxReelActuel() {
@@ -177,20 +172,6 @@ function lireMontant() {
 
 /* ---------- Affichage ---------- */
 
-function presser(id, actif) {
-  $(id).setAttribute('aria-pressed', String(actif));
-}
-
-function ligneDetail(terme, valeur) {
-  const div = document.createElement('div');
-  const dt = document.createElement('dt');
-  const dd = document.createElement('dd');
-  dt.textContent = terme;
-  dd.textContent = valeur;
-  div.append(dt, dd);
-  return div;
-}
-
 function rendre() {
   const sens = reglages.sens;
   const { depart, arrivee } = pays();
@@ -254,8 +235,12 @@ function rendre() {
   $('resultat-plein').hidden = !resultat;
   $('resultat-vide').hidden = Boolean(resultat);
   $('partager').disabled = !resultat;
-  if (!sameResult(resultat)) reinitialiserPartage();
+  if (!sameResult(resultat)) {
+    reinitialiserPartage();
+    idEnregistre = null;
+  }
   dernierResultat = resultat;
+  afficherEnregistrement();
 
   if (!resultat) {
     let aide = "Saisissez le montant et votre taux : le résultat s'affiche ici.";
@@ -351,40 +336,52 @@ async function lancerPartage() {
   }
 }
 
-/* ---------- Panneaux ---------- */
+/* ---------- Enregistrement dans l'historique ---------- */
 
-let focusAvant = null;
-
-function ouvrir(voile) {
-  focusAvant = document.activeElement;
-  voile.hidden = false;
-  document.body.style.overflow = 'hidden';
-  const premier = voile.querySelector('[data-fermer]');
-  if (premier) premier.focus();
+function afficherEnregistrement() {
+  const fait = Boolean(idEnregistre);
+  $('enregistrer').disabled = !dernierResultat || fait;
+  $('enregistrer').classList.toggle('partage-fait', fait);
+  $('texte-enregistrer').textContent = fait ? 'Enregistré' : 'Enregistrer';
+  $('confirmation-historique').hidden = !fait;
+  $('erreur-enregistrer').textContent = '';
 }
 
-function fermer(voile) {
-  voile.hidden = true;
-  document.body.style.overflow = '';
-  if (focusAvant && typeof focusAvant.focus === 'function') focusAvant.focus();
-}
-
-function panneauOuvert() {
-  return ['reglages', 'secours', 'guide'].map($).find((v) => !v.hidden) || null;
-}
-
-function piegerFocus(event, voile) {
-  const elements = [...voile.querySelectorAll('button, a[href], input, select, textarea')].filter((e) => !e.disabled);
-  if (!elements.length) return;
-  const premier = elements[0];
-  const dernier = elements[elements.length - 1];
-  if (event.shiftKey && document.activeElement === premier) {
-    event.preventDefault();
-    dernier.focus();
-  } else if (!event.shiftKey && document.activeElement === dernier) {
-    event.preventDefault();
-    premier.focus();
+function enregistrerTransaction() {
+  if (!dernierResultat || idEnregistre) return;
+  const transaction = ajouter(navigateurStockage, dernierResultat, reglages.moyens[reglages.sens]);
+  if (!transaction) {
+    $('erreur-enregistrer').textContent = "Enregistrement impossible : ce navigateur bloque le stockage, ou l'espace est plein.";
+    return;
   }
+  idEnregistre = transaction.id;
+  $('confirmation').textContent = '';
+  afficherEnregistrement();
+  $('ajouter-note').focus(); // le bouton « Enregistrer » vient d'être désactivé
+}
+
+function ouvrirNote() {
+  const transaction = lire(navigateurStockage).transactions.find((t) => t.id === idEnregistre);
+  $('note').value = transaction ? transaction.note : '';
+  $('erreur-note').textContent = '';
+  ouvrir($('feuille-note'));
+  $('note').focus();
+}
+
+function validerNote(event) {
+  event.preventDefault();
+  if (!changerNote(navigateurStockage, idEnregistre, $('note').value)) {
+    $('erreur-note').textContent = "La note n'a pas pu être enregistrée.";
+    return;
+  }
+  fermer($('feuille-note'));
+}
+
+/** L'écran Historique a changé un réglage ou supprimé une transaction. */
+function apresHistorique() {
+  if (idEnregistre && !lire(navigateurStockage).transactions.some((t) => t.id === idEnregistre)) idEnregistre = null;
+  enregistrer();
+  rendre();
 }
 
 /* ---------- Événements ---------- */
@@ -443,6 +440,7 @@ function brancher() {
   for (const [id, cle] of [['moyen-depart', 'depart'], ['moyen-arrivee', 'arrivee']]) {
     $(id).addEventListener('change', (event) => {
       reglages.moyens[reglages.sens][cle] = event.target.value;
+      idEnregistre = null;
       enregistrer();
       rendre();
     });
@@ -468,6 +466,9 @@ function brancher() {
     rendre();
   });
 
+  $('enregistrer').addEventListener('click', enregistrerTransaction);
+  $('ajouter-note').addEventListener('click', ouvrirNote);
+  $('formulaire-note').addEventListener('submit', validerNote);
   $('partager').addEventListener('click', lancerPartage);
   $('copier').addEventListener('click', async () => {
     const ok = await copier($('recap').value, navigator, $('recap'));
@@ -484,22 +485,11 @@ function brancher() {
   $('ouvrir-reglages').addEventListener('click', ouvrirReglages);
   $('taux-reel-saisir').addEventListener('click', ouvrirReglages);
 
-  for (const voile of [$('reglages'), $('secours'), $('guide')]) {
-    voile.addEventListener('click', (event) => {
-      if (event.target === voile || event.target.closest('[data-fermer]')) fermer(voile);
-    });
-  }
-  document.addEventListener('keydown', (event) => {
-    const voile = panneauOuvert();
-    if (!voile) return;
-    if (event.key === 'Escape') fermer(voile);
-    if (event.key === 'Tab') piegerFocus(event, voile);
-  });
+  brancherPanneaux();
 }
 
 /* ---------- Installation sur l'écran d'accueil ---------- */
 
-const surIos = () => /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // Navigateurs d'iPhone où le guide (écrit pour Safari) ne s'applique pas : autres navigateurs et navigateurs intégrés aux applis.
 const autreNavigateurIos = () => /CriOS|FxiOS|EdgiOS|OPiOS|FBAN|FBAV|Instagram|WhatsApp|Line\//.test(navigator.userAgent);
 const installee = () => navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -575,8 +565,8 @@ brancher();
 rendre();
 document.documentElement.setAttribute('data-pret', 'oui'); // lu par demarrage.js
 actualiserTaux();
-// Installation et mises à jour sont un plus : une erreur ici ne doit jamais bloquer le calcul.
-for (const preparer of [preparerInstallation, preparerMiseAJour]) {
+// Historique, installation et mises à jour sont un plus : une erreur ici ne doit jamais bloquer le calcul.
+for (const preparer of [() => preparerHistorique({ reglages, auChangement: apresHistorique }), preparerInstallation, preparerMiseAJour]) {
   try {
     preparer();
   } catch (erreur) {

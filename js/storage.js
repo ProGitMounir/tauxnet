@@ -1,5 +1,5 @@
-// Seul fichier qui lit et écrit les données.
-// Pour passer un jour à une base en ligne (profils, historique), c'est ici qu'il faudra intervenir.
+// Lecture et écriture des réglages. L'historique est à part, dans historique.js.
+// Pour passer un jour à une base en ligne, c'est dans ces deux fichiers qu'il faudra intervenir.
 
 import { MODES, MOYENS, SENS, trouverMoyen } from './core.js';
 import { estCacheValide } from './taux.js';
@@ -28,6 +28,7 @@ export const reglagesParDefaut = () => ({
   },
   frais: { MA: listeFrais('MA'), CM: listeFrais('CM') },
   masquerGain: false,
+  deviseHistorique: 'MAD',
   guideVu: false,
   tauxManuel: null,
   cacheTaux: null,
@@ -81,6 +82,7 @@ export function load(storage) {
   }
 
   reglages.masquerGain = data.masquerGain === true;
+  if (data.deviseHistorique === 'XAF') reglages.deviseHistorique = 'XAF';
   reglages.guideVu = data.guideVu === true;
   if (estNombre(data.tauxManuel, 0) && data.tauxManuel > 0) reglages.tauxManuel = data.tauxManuel;
   if (estCacheValide(data.cacheTaux)) reglages.cacheTaux = data.cacheTaux;

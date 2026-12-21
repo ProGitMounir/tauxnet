@@ -3,7 +3,7 @@
 // Une nouvelle version s'installe en entier à côté, puis la page affiche « Nouvelle version disponible ».
 // Le taux du jour ne passe jamais par ici : il est gardé par l'application (js/taux.js).
 
-const CACHE = 'tauxnet-0.2.1'; // suit la version : « npm run version-suivante 0.2.0 »
+const CACHE = 'tauxnet-0.3.0'; // suit la version : « npm run version-suivante 0.2.0 »
 const EN_LOCAL = self.location.hostname === 'localhost'; // en développement, toujours les fichiers du disque
 const FICHIERS = [
   './',
@@ -15,6 +15,9 @@ const FICHIERS = [
   'css/app.css',
   'js/app.js',
   'js/demarrage.js',
+  'js/ecran-historique.js',
+  'js/historique.js',
+  'js/page.js',
   'js/core.js',
   'js/partage.js',
   'js/storage.js',
@@ -40,6 +43,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   url.search = '';
+  url.hash = ''; // page ouverte directement sur #historique
   if (e.request.method !== 'GET' || !ADRESSES.has(url.href)) return;
   e.respondWith((async () => {
     const copie = await (await caches.open(CACHE)).match(url.href);
