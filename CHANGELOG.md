@@ -1,5 +1,12 @@
 # Nouveautés de TauxNet
 
+## 0.3.0 (21 décembre 2026)
+
+- Historique : enregistrez une transaction en un appui et retrouvez-la avec son taux, ses frais et votre gain.
+- Total de vos gains pour aujourd'hui, ce mois ou depuis le début, en MAD ou en FCFA.
+- Note facultative sur chaque transaction, et suppression avec « Annuler ».
+- Sauvegarde de l'historique dans un fichier, et import sans doublons.
+
 ## 0.2.1 (21 décembre 2026)
 
 - Correction : après une mise à jour, l'application pouvait s'afficher sans répondre, dans Firefox comme dans les autres navigateurs.
