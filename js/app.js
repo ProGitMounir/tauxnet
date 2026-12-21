@@ -544,7 +544,29 @@ function preparerInstallation() {
 }
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {}); // sans lui, le site marche quand même en ligne
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); // sans lui, le site marche quand même en ligne
+  // Le cache porte le numéro de version : s'il diffère de celui de la page, la page affichée est ancienne.
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    const actif = navigator.serviceWorker.controller;
+    if (!actif) return;
+    // L'ancien cache n'est supprimé qu'à la fin de l'activation : comparer avant donnerait un faux résultat.
+    if (actif.state !== 'activated') {
+      await new Promise((suite) => actif.addEventListener('statechange', suite, { once: true }));
+    }
+    const noms = (await caches.keys()).filter((nom) => nom.startsWith('tauxnet-'));
+    $('avis-version').hidden = !noms.length || noms.includes(`tauxnet-${$('version').textContent}`);
+  });
+  $('recharger').addEventListener('click', () => location.reload());
+}
+
+async function chercherNouvelleVersion() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const inscription = await navigator.serviceWorker.getRegistration();
+    if (inscription) await inscription.update();
+  } catch (erreur) {
+    // hors ligne : nouvel essai au prochain retour à l'écran
+  }
 }
 
 remplirChampsDuSens();
@@ -554,5 +576,7 @@ preparerInstallation();
 actualiserTaux();
 // Une app installée peut rester ouverte des jours : le taux se recharge quand elle revient au premier plan.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') actualiserTaux();
+  if (document.visibilityState !== 'visible') return;
+  actualiserTaux();
+  chercherNouvelleVersion();
 });

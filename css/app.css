@@ -80,6 +80,8 @@ button:not(:disabled):active { transform: scale(0.98); }
 
 .avis { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--creux); font-size: 13px; color: var(--gris-fonce); }
 
+.avis-version { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 4px; }
+
 /* Grille */
 .grille { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "saisie" "resultat" "reglage"; }
 .barre-partage { grid-area: partage; }
@@ -222,7 +224,7 @@ select option { background-color: var(--uni); color: var(--encre); }
 .interrupteur input { width: 22px; height: 22px; accent-color: var(--accent); }
 .recap { width: 100%; resize: none; padding: 14px; border-radius: 14px; border: 0; background: var(--creux); font-size: 14px; line-height: 1.55; }
 
-.lien { border: 0; background: none; padding: 8px 4px; min-height: 44px; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.lien { border: 0; background: none; padding: 8px 4px; min-height: 44px; color: var(--gain); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .guide-icone { align-self: center; border-radius: 13px; }
 .guide-etapes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .guide-etapes li { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; }
