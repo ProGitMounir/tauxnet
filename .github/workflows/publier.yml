@@ -1,0 +1,74 @@
+name: Publier
+
+# Un tag de version (v0.2.0) publie le site.
+# Le bouton « Run workflow » republie une ancienne version (à partir de v0.2.0).
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version à republier, par exemple v0.2.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publication
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.version || github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Le tag doit venir de main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - run: node tools/publication.js verifier "$TAG"
+      - run: npm test
+      - run: node tools/publication.js site _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  publier:
+    needs: verifier
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v5
+
+  release:
+    if: github.event_name == 'push'
+    needs: publier
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+      - name: Créer la page Release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then exit 0; fi
+          node tools/publication.js notes "${TAG#v}" > notes.md
+          gh release create "$TAG" --verify-tag --title "TauxNet ${TAG#v}" --notes-file notes.md

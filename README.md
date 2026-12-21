@@ -41,7 +41,18 @@ npm test    # lance les tests
 | `js/app.js` | Écran, réglages et partage |
 | `css/tokens.css` | Couleurs, police, thèmes clair et sombre |
 | `css/app.css` | Mise en page, sur téléphone et ordinateur |
-| `tests/` | Tests des calculs, du taux, des réglages et du partage |
+| `tests/` | Tests des calculs, du taux, des réglages, du partage et de la publication |
+| `tools/` | Serveur local et outils de publication |
+
+## Publier une version
+
+1. Le travail se fait sur `dev-mounir`. Une pull request l'amène dans `main`, si les tests passent.
+2. `npm run version-suivante 0.3.0` écrit le numéro dans la page, le cache et `package.json`. Les nouveautés se notent dans `CHANGELOG.md`.
+3. Un tag `v0.3.0` sur `main` lance les tests, publie le site et crée la page Release.
+
+Pour revenir à une ancienne version : onglet Actions, « Publier », « Run workflow », puis le numéro (à partir de `v0.2.0`).
+
+## Technique
 
 Le site est en HTML, CSS et JavaScript, sans framework ni compilation. Si vous avez réduit les animations ou la transparence sur votre appareil, l'application les coupe aussi.
 

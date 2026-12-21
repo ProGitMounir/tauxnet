@@ -2,7 +2,7 @@
 // Réseau d'abord (la version en ligne est toujours la plus récente), copie locale si le réseau manque.
 // Le taux du jour ne passe jamais par ici : il est gardé par l'application (js/taux.js).
 
-const CACHE = 'tauxnet-v3'; // à changer si la liste des fichiers change
+const CACHE = 'tauxnet-0.2.0'; // suit la version : « npm run version-suivante 0.2.0 »
 const DELAI_RESEAU = 3000; // ms
 const FICHIERS = [
   './',
@@ -25,7 +25,7 @@ const FICHIERS = [
 const ADRESSES = new Set(FICHIERS.map((f) => new URL(f, self.registration.scope).href));
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FICHIERS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FICHIERS.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -42,7 +42,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const copie = await cache.match(url.href);
-    const reseau = fetch(e.request).then(async (reponse) => {
+    // « no-cache » : sinon le navigateur peut resservir l'ancienne version pendant 10 minutes (réglage de GitHub Pages).
+    const reseau = fetch(url.href, { cache: 'no-cache' }).then(async (reponse) => {
       if (reponse.ok) await cache.put(url.href, reponse.clone());
       else if (copie) return copie; // 404 ou 5xx pendant un déploiement : la copie locale vaut mieux
       return reponse;

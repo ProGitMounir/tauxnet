@@ -43,6 +43,11 @@
 
     <p class="avis" id="avis-stockage" role="status" hidden>Ce navigateur n'enregistre pas vos réglages : vous les perdrez en fermant la page.</p>
 
+    <div class="avis avis-version" id="avis-version" role="status" hidden>
+      <span>Nouvelle version disponible.</span>
+      <button type="button" class="lien" id="recharger">Recharger</button>
+    </div>
+
     <main class="grille">
       <section class="carte verre zone-saisie" aria-label="Transfert">
         <div class="sens">
@@ -147,6 +152,7 @@
       <p>Outil de calcul uniquement. Ne réalise aucun transfert. Les données restent sur votre appareil.</p>
       <p><button type="button" class="lien" id="installer" hidden>Installer TauxNet sur l'écran d'accueil</button></p>
       <p>Taux fournis par <a href="https://www.exchangerate-api.com" rel="noopener">ExchangeRate-API</a>. 1 € = 655,957 FCFA.</p>
+      <p>Version <span id="version">0.2.0</span></p>
     </footer>
   </div>
 
